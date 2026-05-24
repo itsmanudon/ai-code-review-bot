@@ -9,6 +9,8 @@ import { RedisModule } from './redis/redis.module';
 import { HealthModule } from './modules/health/health.module';
 import { WebhookModule } from './modules/webhook/webhook.module';
 import { QueueModule } from './modules/queue/queue.module';
+import { GithubModule } from './modules/github/github.module';
+import { ClaudeModule } from './modules/claude/claude.module';
 
 @Module({
   imports: [
@@ -44,6 +46,8 @@ import { QueueModule } from './modules/queue/queue.module';
     }),
     EventsModule,
     RedisModule,
+    GithubModule,
+    ClaudeModule,
     HealthModule,
     WebhookModule,
     QueueModule,
