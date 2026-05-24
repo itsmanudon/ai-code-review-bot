@@ -4,7 +4,11 @@ import { HttpModule } from '@nestjs/axios';
 import { EventEmitterModule } from '@nestjs/event-emitter';
 import { BullModule } from '@nestjs/bullmq';
 import { validateEnv } from './config/env.validation';
+import { EventsModule } from './events/events.module';
+import { RedisModule } from './redis/redis.module';
 import { HealthModule } from './modules/health/health.module';
+import { WebhookModule } from './modules/webhook/webhook.module';
+import { QueueModule } from './modules/queue/queue.module';
 
 @Module({
   imports: [
@@ -38,7 +42,11 @@ import { HealthModule } from './modules/health/health.module';
         };
       },
     }),
+    EventsModule,
+    RedisModule,
     HealthModule,
+    WebhookModule,
+    QueueModule,
   ],
 })
 export class AppModule {}
