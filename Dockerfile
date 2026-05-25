@@ -2,13 +2,13 @@
 # Multi-stage build keeps the runtime image small: only prod deps + compiled dist.
 
 # ---- deps: install prod node_modules (cached as long as package*.json don't change) ----
-FROM node:22-alpine AS deps
+FROM node:26-alpine AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --no-audit --no-fund
 
 # ---- build: install all deps, compile TypeScript ----
-FROM node:22-alpine AS build
+FROM node:26-alpine AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
@@ -17,7 +17,7 @@ COPY src ./src
 RUN npm run build
 
 # ---- runtime: minimal image, non-root user, only what we need to run ----
-FROM node:22-alpine AS runtime
+FROM node:26-alpine AS runtime
 RUN addgroup -S app && adduser -S app -G app -h /app
 WORKDIR /app
 
