@@ -11,6 +11,7 @@ import { WebhookModule } from './modules/webhook/webhook.module';
 import { QueueModule } from './modules/queue/queue.module';
 import { GithubModule } from './modules/github/github.module';
 import { ClaudeModule } from './modules/claude/claude.module';
+import { ReviewEngineModule } from './modules/review-engine/review-engine.module';
 
 @Module({
   imports: [
@@ -48,6 +49,7 @@ import { ClaudeModule } from './modules/claude/claude.module';
     RedisModule,
     GithubModule,
     ClaudeModule,
+    ReviewEngineModule,
     HealthModule,
     WebhookModule,
     QueueModule,
