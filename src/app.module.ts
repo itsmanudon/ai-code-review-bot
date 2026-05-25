@@ -12,6 +12,7 @@ import { QueueModule } from './modules/queue/queue.module';
 import { GithubModule } from './modules/github/github.module';
 import { ClaudeModule } from './modules/claude/claude.module';
 import { ReviewEngineModule } from './modules/review-engine/review-engine.module';
+import { ObservabilityModule } from './observability/observability.module';
 
 @Module({
   imports: [
@@ -45,6 +46,7 @@ import { ReviewEngineModule } from './modules/review-engine/review-engine.module
         };
       },
     }),
+    ObservabilityModule,
     EventsModule,
     RedisModule,
     GithubModule,
