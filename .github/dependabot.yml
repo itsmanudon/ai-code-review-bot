@@ -1,0 +1,48 @@
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+    open-pull-requests-limit: 10
+    groups:
+      # Nest core moves together; minor bumps usually don't conflict.
+      nestjs:
+        patterns: ["@nestjs/*"]
+        update-types: ["minor", "patch"]
+      # Octokit packages release in lockstep too.
+      octokit:
+        patterns: ["@octokit/*"]
+        update-types: ["minor", "patch"]
+      # Group dev-tooling churn into one PR per week.
+      dev-tooling:
+        patterns:
+          - eslint
+          - eslint-*
+          - "@typescript-eslint/*"
+          - prettier
+          - "@commitlint/*"
+          - jest
+          - ts-jest
+          - ts-node
+          - ts-loader
+          - typescript
+        update-types: ["minor", "patch"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+    open-pull-requests-limit: 5
+
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+    open-pull-requests-limit: 5
