@@ -24,6 +24,10 @@ async function buildService(model = 'claude-sonnet-4-6'): Promise<ClaudeService>
             if (key === 'ANTHROPIC_DEFAULT_MODEL') return model;
             throw new Error(`unexpected key ${key}`);
           }),
+          get: jest.fn((key: string, def: unknown) => {
+            if (key === 'ANTHROPIC_MAX_RETRIES') return 3;
+            return def;
+          }),
         },
       },
     ],

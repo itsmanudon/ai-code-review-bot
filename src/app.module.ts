@@ -12,6 +12,7 @@ import { QueueModule } from './modules/queue/queue.module';
 import { GithubModule } from './modules/github/github.module';
 import { ClaudeModule } from './modules/claude/claude.module';
 import { ReviewEngineModule } from './modules/review-engine/review-engine.module';
+import { GuardrailsModule } from './modules/guardrails/guardrails.module';
 
 @Module({
   imports: [
@@ -50,6 +51,7 @@ import { ReviewEngineModule } from './modules/review-engine/review-engine.module
     GithubModule,
     ClaudeModule,
     ReviewEngineModule,
+    GuardrailsModule,
     HealthModule,
     WebhookModule,
     QueueModule,
