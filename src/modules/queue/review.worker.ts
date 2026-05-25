@@ -44,7 +44,7 @@ export class ReviewWorker extends WorkerHost {
         prNumber: p.prNumber,
       });
 
-      const review = await this.engine.review(ctx);
+      const review = await this.engine.review(ctx, p.installationId);
       const post = await this.poster.postReview(ctx, review, p.installationId);
 
       this.logger.log(

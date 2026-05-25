@@ -2,8 +2,11 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ClaudeService } from '../claude/claude.service';
 import { PullRequestContext } from '../github/types';
 import { Chunk, ReviewChunker } from './chunker';
+import { ContextResolver, ContextFile } from './context-resolver';
 import { PROMPT_VERSION, REVIEW_OUTPUT_SCHEMA, SYSTEM_PROMPT, renderUserPrompt } from './prompt';
 import { Finding, Recommendation, ReviewArtifact, reviewSchema } from './types';
+
+const PER_CHUNK_TOKEN_BUDGET = 40_000;
 
 const RECOMMENDATION_WEIGHT: Record<Recommendation, number> = {
   approve: 0,
@@ -18,22 +21,29 @@ export class ReviewEngineService {
   constructor(
     private readonly claude: ClaudeService,
     private readonly chunker: ReviewChunker,
+    private readonly contextResolver: ContextResolver,
   ) {}
 
-  async review(ctx: PullRequestContext): Promise<ReviewArtifact> {
+  async review(ctx: PullRequestContext, installationId: number): Promise<ReviewArtifact> {
     const { chunks, skipped, oversized } = this.chunker.chunk(ctx);
 
     if (chunks.length === 0) {
       return this.emptyReview(ctx, skipped);
     }
 
+    // Fetch related-file context once per review (it's the same input for every chunk).
+    const context = await this.contextResolver.resolve(ctx, installationId, PER_CHUNK_TOKEN_BUDGET);
+
     this.logger.log(
       `${ctx.owner}/${ctx.repo}#${ctx.prNumber}: reviewing ${chunks.length} chunk(s), ` +
-        `${skipped.length} skipped, ${oversized.length} oversized`,
+        `${skipped.length} skipped, ${oversized.length} oversized, ` +
+        `${context.files.length} context file(s)`,
     );
 
     const perChunk = await Promise.all(
-      chunks.map((chunk, i) => this.reviewChunk(ctx, chunk, i, chunks.length, skipped)),
+      chunks.map((chunk, i) =>
+        this.reviewChunk(ctx, chunk, i, chunks.length, skipped, context.files),
+      ),
     );
 
     return this.merge(perChunk, chunks.length, skipped);
@@ -45,6 +55,7 @@ export class ReviewEngineService {
     index: number,
     total: number,
     skippedFiles: string[],
+    contextFiles: ContextFile[],
   ) {
     const userMessage = renderUserPrompt({
       metadata: ctx.metadata,
@@ -52,6 +63,9 @@ export class ReviewEngineService {
       chunkIndex: index,
       totalChunks: total,
       skippedFiles: index === 0 ? skippedFiles : undefined,
+      // Context only attaches to the first chunk — repeating it in every chunk
+      // burns tokens and the model already sees it once.
+      contextFiles: index === 0 ? contextFiles : undefined,
     });
 
     const claudeResult = await this.claude.complete({

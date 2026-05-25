@@ -1,8 +1,15 @@
 import { ClaudeService } from '../claude/claude.service';
 import { PullRequestContext } from '../github/types';
 import { ReviewChunker } from './chunker';
+import { ContextResolver } from './context-resolver';
 import { ReviewEngineService } from './review-engine.service';
 import { PROMPT_VERSION } from './prompt';
+
+function stubResolver(): ContextResolver {
+  return {
+    resolve: jest.fn().mockResolvedValue({ files: [], unresolved: [] }),
+  } as unknown as ContextResolver;
+}
 
 function makeCtx(): PullRequestContext {
   return {
@@ -64,9 +71,9 @@ describe('ReviewEngineService', () => {
       },
     ];
     const claude = { complete: jest.fn() } as unknown as ClaudeService;
-    const engine = new ReviewEngineService(claude, new ReviewChunker());
+    const engine = new ReviewEngineService(claude, new ReviewChunker(), stubResolver());
 
-    const result = await engine.review(ctx);
+    const result = await engine.review(ctx, 1);
 
     expect(result.findings).toHaveLength(0);
     expect(result.chunks).toBe(0);
@@ -91,9 +98,9 @@ describe('ReviewEngineService', () => {
       overall_recommendation: 'comment',
     };
     const claude = mockClaude(claudeOutput);
-    const engine = new ReviewEngineService(claude, new ReviewChunker());
+    const engine = new ReviewEngineService(claude, new ReviewChunker(), stubResolver());
 
-    const result = await engine.review(makeCtx());
+    const result = await engine.review(makeCtx(), 1);
 
     expect(claude.complete).toHaveBeenCalledTimes(1);
     expect(result.summary).toBe('one concern found');
@@ -169,8 +176,8 @@ describe('ReviewEngineService', () => {
         }),
     } as unknown as ClaudeService;
 
-    const engine = new ReviewEngineService(claude, new ReviewChunker());
-    const result = await engine.review(ctx);
+    const engine = new ReviewEngineService(claude, new ReviewChunker(), stubResolver());
+    const result = await engine.review(ctx, 1);
 
     expect(claude.complete).toHaveBeenCalledTimes(2);
     expect(result.chunks).toBe(2);
@@ -223,15 +230,15 @@ describe('ReviewEngineService', () => {
       }),
     } as unknown as ClaudeService;
 
-    const engine = new ReviewEngineService(claude, new ReviewChunker());
-    const result = await engine.review(ctx);
+    const engine = new ReviewEngineService(claude, new ReviewChunker(), stubResolver());
+    const result = await engine.review(ctx, 1);
 
     expect(result.findings).toHaveLength(1);
   });
 
   it('throws a helpful error when Claude returns schema-invalid JSON', async () => {
     const claude = mockClaude({ summary: 'no findings field' });
-    const engine = new ReviewEngineService(claude, new ReviewChunker());
-    await expect(engine.review(makeCtx())).rejects.toThrow(/schema validation/);
+    const engine = new ReviewEngineService(claude, new ReviewChunker(), stubResolver());
+    await expect(engine.review(makeCtx(), 1)).rejects.toThrow(/schema validation/);
   });
 });
