@@ -31,6 +31,9 @@
     "@nestjs/core": "^11.0.0",
     "@nestjs/event-emitter": "^3.0.0",
     "@nestjs/platform-express": "^11.0.0",
+    "@anthropic-ai/sdk": "^0.98.0",
+    "@octokit/auth-app": "^7.1.4",
+    "@octokit/rest": "^21.1.1",
     "axios": "^1.7.0",
     "bullmq": "^5.0.0",
     "ioredis": "^5.4.0",
@@ -73,6 +76,9 @@
     "collectCoverageFrom": ["**/*.(t|j)s"],
     "coverageDirectory": "../coverage",
     "testEnvironment": "node",
-    "setupFiles": ["<rootDir>/../test/jest.setup.ts"]
+    "setupFiles": ["<rootDir>/../test/jest.setup.ts"],
+    "transformIgnorePatterns": [
+      "/node_modules/(?!(@octokit|universal-user-agent|before-after-hook|deprecation|fast-content-type-parse|universal-github-app-jwt|toad-cache)/)"
+    ]
   }
 }
