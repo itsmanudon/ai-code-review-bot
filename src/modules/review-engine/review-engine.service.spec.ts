@@ -1,8 +1,16 @@
+import { ConfigService } from '@nestjs/config';
 import { ClaudeService } from '../claude/claude.service';
 import { PullRequestContext } from '../github/types';
 import { ReviewChunker } from './chunker';
 import { ReviewEngineService } from './review-engine.service';
 import { PROMPT_VERSION } from './prompt';
+
+function stubConfig(): ConfigService {
+  return {
+    get: jest.fn().mockReturnValue('claude-sonnet-4-6'),
+    getOrThrow: jest.fn().mockReturnValue('claude-sonnet-4-6'),
+  } as unknown as ConfigService;
+}
 
 function makeCtx(): PullRequestContext {
   return {
@@ -64,7 +72,7 @@ describe('ReviewEngineService', () => {
       },
     ];
     const claude = { complete: jest.fn() } as unknown as ClaudeService;
-    const engine = new ReviewEngineService(claude, new ReviewChunker());
+    const engine = new ReviewEngineService(claude, new ReviewChunker(), stubConfig());
 
     const result = await engine.review(ctx);
 
@@ -91,7 +99,7 @@ describe('ReviewEngineService', () => {
       overall_recommendation: 'comment',
     };
     const claude = mockClaude(claudeOutput);
-    const engine = new ReviewEngineService(claude, new ReviewChunker());
+    const engine = new ReviewEngineService(claude, new ReviewChunker(), stubConfig());
 
     const result = await engine.review(makeCtx());
 
@@ -169,7 +177,7 @@ describe('ReviewEngineService', () => {
         }),
     } as unknown as ClaudeService;
 
-    const engine = new ReviewEngineService(claude, new ReviewChunker());
+    const engine = new ReviewEngineService(claude, new ReviewChunker(), stubConfig());
     const result = await engine.review(ctx);
 
     expect(claude.complete).toHaveBeenCalledTimes(2);
@@ -223,7 +231,7 @@ describe('ReviewEngineService', () => {
       }),
     } as unknown as ClaudeService;
 
-    const engine = new ReviewEngineService(claude, new ReviewChunker());
+    const engine = new ReviewEngineService(claude, new ReviewChunker(), stubConfig());
     const result = await engine.review(ctx);
 
     expect(result.findings).toHaveLength(1);
@@ -231,7 +239,7 @@ describe('ReviewEngineService', () => {
 
   it('throws a helpful error when Claude returns schema-invalid JSON', async () => {
     const claude = mockClaude({ summary: 'no findings field' });
-    const engine = new ReviewEngineService(claude, new ReviewChunker());
+    const engine = new ReviewEngineService(claude, new ReviewChunker(), stubConfig());
     await expect(engine.review(makeCtx())).rejects.toThrow(/schema validation/);
   });
 });

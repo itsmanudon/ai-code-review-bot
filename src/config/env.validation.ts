@@ -14,6 +14,14 @@ const schema = z.object({
     .min(1, 'GITHUB_APP_PRIVATE_KEY is required (PEM or base64-encoded PEM)'),
   ANTHROPIC_API_KEY: z.string().min(1, 'ANTHROPIC_API_KEY is required'),
   ANTHROPIC_DEFAULT_MODEL: z.string().min(1).default('claude-sonnet-4-6'),
+  ANTHROPIC_MAX_RETRIES: z.coerce.number().int().min(0).max(10).default(3),
+  GITHUB_API_RETRIES: z.coerce.number().int().min(0).max(10).default(3),
+  // Guardrails — per-installation daily caps.
+  MAX_REVIEWS_PER_INSTALLATION_PER_DAY: z.coerce.number().int().positive().default(200),
+  MAX_USD_PER_INSTALLATION_PER_DAY: z.coerce.number().positive().default(20),
+  MAX_USD_PER_REVIEW: z.coerce.number().positive().default(0.5),
+  // Global circuit breaker — hourly cap across all installations.
+  GLOBAL_HOURLY_USD_CAP: z.coerce.number().positive().default(100),
 });
 
 export type AppEnv = z.infer<typeof schema>;
