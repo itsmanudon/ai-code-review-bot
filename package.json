@@ -36,7 +36,7 @@
     "@octokit/plugin-retry": "^7.1.4",
     "@octokit/rest": "^21.1.1",
     "axios": "^1.7.0",
-    "bullmq": "^5.0.0",
+    "bullmq": "^5.77.3",
     "ioredis": "^5.4.0",
     "reflect-metadata": "^0.2.0",
     "rxjs": "^7.8.0",
