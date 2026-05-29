@@ -17,6 +17,10 @@ describe('GithubAuthService', () => {
               if (key === 'GITHUB_APP_PRIVATE_KEY') return privateKey;
               throw new Error(`unexpected config key ${key}`);
             }),
+            get: jest.fn((key: string, def: unknown) => {
+              if (key === 'GITHUB_API_RETRIES') return 3;
+              return def;
+            }),
           },
         },
       ],

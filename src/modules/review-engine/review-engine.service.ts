@@ -1,7 +1,9 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ClaudeService } from '../claude/claude.service';
+import { MODEL_PRICING } from '../claude/pricing';
+import { ConfigService } from '@nestjs/config';
 import { PullRequestContext } from '../github/types';
-import { Chunk, ReviewChunker } from './chunker';
+import { Chunk, ReviewChunker, estimateTokens } from './chunker';
 import { ContextResolver, ContextFile } from './context-resolver';
 import { PROMPT_VERSION, REVIEW_OUTPUT_SCHEMA, SYSTEM_PROMPT, renderUserPrompt } from './prompt';
 import { Finding, Recommendation, ReviewArtifact, reviewSchema } from './types';
@@ -14,6 +16,14 @@ const RECOMMENDATION_WEIGHT: Record<Recommendation, number> = {
   request_changes: 2,
 };
 
+export interface CostEstimate {
+  chunks: number;
+  skipped: string[];
+  estimatedTokens: number;
+  /** Lower bound — input tokens only, no output tokens or cache misses accounted for. */
+  estimatedUsd: number;
+}
+
 @Injectable()
 export class ReviewEngineService {
   private readonly logger = new Logger(ReviewEngineService.name);
@@ -22,7 +32,24 @@ export class ReviewEngineService {
     private readonly claude: ClaudeService,
     private readonly chunker: ReviewChunker,
     private readonly contextResolver: ContextResolver,
+    private readonly config: ConfigService,
   ) {}
+
+  /**
+   * Pre-flight estimate used by the guardrails layer. Cheap — no network calls.
+   * Returns a lower-bound USD cost based on the chunker's token estimate and
+   * the default model's input price. Real cost can be higher (output tokens,
+   * cache misses), but the estimate is good enough to gate runaway diffs.
+   */
+  estimateCost(ctx: PullRequestContext): CostEstimate {
+    const { chunks, skipped } = this.chunker.chunk(ctx);
+    const systemPromptTokens = estimateTokens(SYSTEM_PROMPT);
+    const totalTokens = chunks.reduce((sum, c) => sum + c.estimatedTokens + systemPromptTokens, 0);
+    const model = this.config.get<string>('ANTHROPIC_DEFAULT_MODEL', 'claude-sonnet-4-6');
+    const pricing = MODEL_PRICING[model] ?? MODEL_PRICING['claude-sonnet-4-6'];
+    const estimatedUsd = (totalTokens * pricing.inputPerMillion) / 1_000_000;
+    return { chunks: chunks.length, skipped, estimatedTokens: totalTokens, estimatedUsd };
+  }
 
   async review(ctx: PullRequestContext, installationId: number): Promise<ReviewArtifact> {
     const { chunks, skipped, oversized } = this.chunker.chunk(ctx);
