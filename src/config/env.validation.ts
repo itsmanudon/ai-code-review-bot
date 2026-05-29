@@ -14,6 +14,13 @@ const schema = z.object({
     .min(1, 'GITHUB_APP_PRIVATE_KEY is required (PEM or base64-encoded PEM)'),
   ANTHROPIC_API_KEY: z.string().min(1, 'ANTHROPIC_API_KEY is required'),
   ANTHROPIC_DEFAULT_MODEL: z.string().min(1).default('claude-sonnet-4-6'),
+  // Context-aware review (#20). When enabled, the bot fetches imported files at
+  // head_sha and feeds them to Claude as read-only reference material.
+  CONTEXT_AWARE_REVIEW_ENABLED: z
+    .enum(['true', 'false'])
+    .default('true')
+    .transform((v) => v === 'true'),
+  CONTEXT_FILES_MAX: z.coerce.number().int().min(0).max(20).default(5),
   ANTHROPIC_MAX_RETRIES: z.coerce.number().int().min(0).max(10).default(3),
   GITHUB_API_RETRIES: z.coerce.number().int().min(0).max(10).default(3),
   // Guardrails — per-installation daily caps.

@@ -66,8 +66,9 @@ export class ReviewWorker extends WorkerHost {
         return;
       }
 
-      const review = await this.engine.review(ctx);
+      const review = await this.engine.review(ctx, p.installationId);
       await this.guardrails.record(p.installationId, review.costUsd);
+
 
       const post = await this.poster.postReview(ctx, review, p.installationId);
 
