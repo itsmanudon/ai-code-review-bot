@@ -13,6 +13,7 @@ import { GithubModule } from './modules/github/github.module';
 import { ClaudeModule } from './modules/claude/claude.module';
 import { ReviewEngineModule } from './modules/review-engine/review-engine.module';
 import { ObservabilityModule } from './observability/observability.module';
+import { GuardrailsModule } from './modules/guardrails/guardrails.module';
 
 @Module({
   imports: [
@@ -52,6 +53,7 @@ import { ObservabilityModule } from './observability/observability.module';
     GithubModule,
     ClaudeModule,
     ReviewEngineModule,
+    GuardrailsModule,
     HealthModule,
     WebhookModule,
     QueueModule,

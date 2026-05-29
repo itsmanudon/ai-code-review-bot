@@ -17,7 +17,10 @@ export class ClaudeService {
     config: ConfigService,
     private readonly metrics: MetricsService,
   ) {
-    this.client = new Anthropic({ apiKey: config.getOrThrow<string>('ANTHROPIC_API_KEY') });
+    this.client = new Anthropic({
+      apiKey: config.getOrThrow<string>('ANTHROPIC_API_KEY'),
+      maxRetries: config.get<number>('ANTHROPIC_MAX_RETRIES', 3),
+    });
     this.defaultModel = config.getOrThrow<string>('ANTHROPIC_DEFAULT_MODEL');
   }
 

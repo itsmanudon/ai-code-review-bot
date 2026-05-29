@@ -21,6 +21,7 @@
     "test:watch": "jest --watch",
     "test:cov": "jest --coverage",
     "test:e2e": "jest --config ./test/jest-e2e.json",
+    "config:print": "ts-node -T scripts/print-config.ts",
     "prepare": "husky || true"
   },
   "dependencies": {
@@ -33,6 +34,7 @@
     "@nestjs/platform-express": "^11.0.0",
     "@anthropic-ai/sdk": "^0.98.0",
     "@octokit/auth-app": "^7.1.4",
+    "@octokit/plugin-retry": "^7.1.4",
     "@octokit/rest": "^21.1.1",
     "axios": "^1.7.0",
     "bullmq": "^5.0.0",
