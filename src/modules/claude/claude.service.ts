@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import Anthropic from '@anthropic-ai/sdk';
+import { MetricsService } from '../../observability/metrics.service';
 import { computeCostUsd, TokenUsage } from './pricing';
 import { CompleteOptions, CompleteResult } from './types';
 
@@ -12,7 +13,10 @@ export class ClaudeService {
   private readonly client: Anthropic;
   private readonly defaultModel: string;
 
-  constructor(config: ConfigService) {
+  constructor(
+    config: ConfigService,
+    private readonly metrics: MetricsService,
+  ) {
     this.client = new Anthropic({
       apiKey: config.getOrThrow<string>('ANTHROPIC_API_KEY'),
       maxRetries: config.get<number>('ANTHROPIC_MAX_RETRIES', 3),
@@ -67,6 +71,8 @@ export class ClaudeService {
         throw new Error(`Claude returned non-JSON output despite output_schema: ${message}`);
       }
     }
+
+    this.metrics.recordClaudeUsage(usage);
 
     this.logger.debug(
       `model=${model} stop=${response.stop_reason} in=${usage.inputTokens} cache_w=${usage.cacheCreationInputTokens} cache_r=${usage.cacheReadInputTokens} out=${usage.outputTokens} cost=$${costUsd.toFixed(6)}`,

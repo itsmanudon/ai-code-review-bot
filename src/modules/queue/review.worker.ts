@@ -3,6 +3,7 @@ import { Logger } from '@nestjs/common';
 import { Job } from 'bullmq';
 import { EventBus } from '../../events/event-bus.service';
 import { PrReviewRequestedPayload, REVIEW_EVENTS } from '../../events/types';
+import { MetricsService } from '../../observability/metrics.service';
 import { GithubPrService } from '../github/github-pr.service';
 import { GithubReviewService } from '../github/github-review.service';
 import { GuardrailsService } from '../guardrails/guardrails.service';
@@ -21,6 +22,7 @@ export class ReviewWorker extends WorkerHost {
     private readonly poster: GithubReviewService,
     private readonly guardrails: GuardrailsService,
     private readonly bus: EventBus,
+    private readonly metrics: MetricsService,
   ) {
     super();
   }
@@ -30,6 +32,7 @@ export class ReviewWorker extends WorkerHost {
     const tag = `${p.owner}/${p.repo}#${p.prNumber}@${p.headSha.slice(0, 7)}`;
     const jobId = job.id ?? `${p.deliveryId}`;
     const startedAt = new Date().toISOString();
+    const t0 = Date.now();
 
     this.bus.emit(REVIEW_EVENTS.Started, {
       ...this.coords(p),
@@ -77,6 +80,9 @@ export class ReviewWorker extends WorkerHost {
             : ''),
       );
 
+      this.metrics.recordReview('completed', Date.now() - t0);
+      this.metrics.recordClaudeCost(p.installationId, review.costUsd);
+
       this.emitCompleted(
         p,
         jobId,
@@ -85,6 +91,7 @@ export class ReviewWorker extends WorkerHost {
         review.overall_recommendation,
       );
     } catch (err) {
+      this.metrics.recordReview('failed', Date.now() - t0);
       const reason = err instanceof Error ? err.message : String(err);
       this.bus.emit(REVIEW_EVENTS.Failed, {
         ...this.coords(p),
