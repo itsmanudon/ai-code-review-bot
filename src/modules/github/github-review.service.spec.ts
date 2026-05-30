@@ -43,6 +43,7 @@ function makeArtifact(overrides: Partial<ReviewArtifact> = {}): ReviewArtifact {
     costUsd: 0.012,
     chunks: 1,
     skippedFiles: [],
+    personas: ['generalist'],
     ...overrides,
   };
 }

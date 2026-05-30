@@ -1,8 +1,10 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { ClaudeService } from '../claude/claude.service';
 import { PullRequestContext } from '../github/types';
 import { Chunk, ReviewChunker } from './chunker';
-import { PROMPT_VERSION, REVIEW_OUTPUT_SCHEMA, SYSTEM_PROMPT, renderUserPrompt } from './prompt';
+import { PERSONAS, PersonaDef, choosePersonas } from './personas';
+import { PROMPT_VERSION, REVIEW_OUTPUT_SCHEMA, renderUserPrompt } from './prompt';
 import { Finding, Recommendation, ReviewArtifact, reviewSchema } from './types';
 
 const RECOMMENDATION_WEIGHT: Record<Recommendation, number> = {
@@ -11,41 +13,72 @@ const RECOMMENDATION_WEIGHT: Record<Recommendation, number> = {
   request_changes: 2,
 };
 
+interface PersonaChunkResult {
+  persona: PersonaDef;
+  chunkIndex: number;
+  summary: string;
+  findings: Finding[];
+  recommendation: Recommendation;
+  costUsd: number;
+  model: string;
+}
+
 @Injectable()
 export class ReviewEngineService {
   private readonly logger = new Logger(ReviewEngineService.name);
+  private readonly multiPersonaEnabled: boolean;
 
   constructor(
     private readonly claude: ClaudeService,
     private readonly chunker: ReviewChunker,
-  ) {}
+    config: ConfigService,
+  ) {
+    this.multiPersonaEnabled =
+      config.get<string>('MULTI_PERSONA_REVIEW_ENABLED', 'true') !== 'false';
+  }
 
   async review(ctx: PullRequestContext): Promise<ReviewArtifact> {
     const { chunks, skipped, oversized } = this.chunker.chunk(ctx);
 
     if (chunks.length === 0) {
-      return this.emptyReview(ctx, skipped);
+      return this.emptyReview(skipped);
     }
 
+    const personas = this.selectPersonas(ctx);
     this.logger.log(
-      `${ctx.owner}/${ctx.repo}#${ctx.prNumber}: reviewing ${chunks.length} chunk(s), ` +
+      `${ctx.owner}/${ctx.repo}#${ctx.prNumber}: reviewing ${chunks.length} chunk(s) × ` +
+        `${personas.length} persona(s) [${personas.map((p) => p.id).join(', ')}], ` +
         `${skipped.length} skipped, ${oversized.length} oversized`,
     );
 
-    const perChunk = await Promise.all(
-      chunks.map((chunk, i) => this.reviewChunk(ctx, chunk, i, chunks.length, skipped)),
-    );
+    // Fan out N personas × M chunks in parallel.
+    const tasks: Array<Promise<PersonaChunkResult>> = [];
+    for (const persona of personas) {
+      for (let i = 0; i < chunks.length; i++) {
+        tasks.push(this.reviewChunkAsPersona(ctx, chunks[i], i, chunks.length, skipped, persona));
+      }
+    }
+    const results = await Promise.all(tasks);
 
-    return this.merge(perChunk, chunks.length, skipped);
+    return this.merge(results, chunks.length, skipped, personas);
   }
 
-  private async reviewChunk(
+  private selectPersonas(ctx: PullRequestContext): PersonaDef[] {
+    if (!this.multiPersonaEnabled) return [PERSONAS.generalist];
+    const chosen = choosePersonas(ctx.files);
+    // Fall back to the generalist if every file was filtered out by the heuristic
+    // (shouldn't happen given the empty-review short-circuit above, but defensive).
+    return chosen.length > 0 ? chosen : [PERSONAS.generalist];
+  }
+
+  private async reviewChunkAsPersona(
     ctx: PullRequestContext,
     chunk: Chunk,
     index: number,
     total: number,
     skippedFiles: string[],
-  ) {
+    persona: PersonaDef,
+  ): Promise<PersonaChunkResult> {
     const userMessage = renderUserPrompt({
       metadata: ctx.metadata,
       files: chunk.files,
@@ -55,7 +88,7 @@ export class ReviewEngineService {
     });
 
     const claudeResult = await this.claude.complete({
-      systemPrompt: SYSTEM_PROMPT,
+      systemPrompt: persona.systemPrompt,
       userMessage,
       outputSchema: REVIEW_OUTPUT_SCHEMA as unknown as Record<string, unknown>,
     });
@@ -65,37 +98,42 @@ export class ReviewEngineService {
       const issues = validated.error.issues
         .map((i) => `${i.path.join('.')}: ${i.message}`)
         .join('; ');
-      throw new Error(`Claude returned review output failing schema validation: ${issues}`);
+      throw new Error(
+        `Claude (${persona.id} persona) returned review output failing schema validation: ${issues}`,
+      );
     }
 
-    return { review: validated.data, costUsd: claudeResult.costUsd, model: claudeResult.model };
+    // Tag every finding with the producing persona — used by #21 for analysis.
+    const findings: Finding[] = validated.data.findings.map((f) => ({ ...f, persona: persona.id }));
+
+    return {
+      persona,
+      chunkIndex: index,
+      summary: validated.data.summary,
+      findings,
+      recommendation: validated.data.overall_recommendation,
+      costUsd: claudeResult.costUsd,
+      model: claudeResult.model,
+    };
   }
 
   private merge(
-    parts: Array<{
-      review: { summary: string; findings: Finding[]; overall_recommendation: Recommendation };
-      costUsd: number;
-      model: string;
-    }>,
+    results: PersonaChunkResult[],
     chunks: number,
     skippedFiles: string[],
+    personas: PersonaDef[],
   ): ReviewArtifact {
-    const findings = this.dedupeFindings(parts.flatMap((p) => p.review.findings));
-    const totalCost = parts.reduce((sum, p) => sum + p.costUsd, 0);
-    const overall = parts
-      .map((p) => p.review.overall_recommendation)
+    const findings = this.dedupeFindings(results.flatMap((r) => r.findings));
+    const totalCost = results.reduce((sum, r) => sum + r.costUsd, 0);
+    const overall = results
+      .map((r) => r.recommendation)
       .reduce(
         (acc, r) => (RECOMMENDATION_WEIGHT[r] > RECOMMENDATION_WEIGHT[acc] ? r : acc),
         'approve' as Recommendation,
       );
 
-    const summary =
-      parts.length === 1
-        ? parts[0].review.summary
-        : parts.map((p, i) => `**Chunk ${i + 1}:** ${p.review.summary}`).join('\n\n');
-
-    // All chunks use the same model from ClaudeService default; pick the first.
-    const model = parts[0]?.model ?? 'unknown';
+    const summary = this.buildSummary(results, personas, chunks);
+    const model = results[0]?.model ?? 'unknown';
 
     return {
       summary,
@@ -106,23 +144,60 @@ export class ReviewEngineService {
       costUsd: totalCost,
       chunks,
       skippedFiles,
+      personas: personas.map((p) => p.id),
     };
   }
 
-  /** Drop exact duplicate findings (same file + line + message) that can appear when chunks overlap context. */
-  private dedupeFindings(findings: Finding[]): Finding[] {
-    const seen = new Set<string>();
-    const out: Finding[] = [];
-    for (const f of findings) {
-      const key = `${f.file}:${f.line}:${f.message}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      out.push(f);
+  /**
+   * Build a human-readable summary that preserves each persona's perspective.
+   * Single-persona case is unchanged; multi-persona case groups by persona,
+   * then by chunk if there were multiple chunks.
+   */
+  private buildSummary(
+    results: PersonaChunkResult[],
+    personas: PersonaDef[],
+    chunks: number,
+  ): string {
+    if (personas.length === 1 && chunks === 1) {
+      return results[0]?.summary ?? '';
     }
-    return out;
+
+    const lines: string[] = [];
+    for (const persona of personas) {
+      const rows = results.filter((r) => r.persona.id === persona.id);
+      if (rows.length === 0) continue;
+      const text =
+        chunks > 1
+          ? rows.map((r) => `Chunk ${r.chunkIndex + 1}: ${r.summary}`).join(' ')
+          : rows[0].summary;
+      lines.push(`**${persona.displayName}:** ${text}`);
+    }
+    return lines.join('\n\n');
   }
 
-  private emptyReview(_ctx: PullRequestContext, skipped: string[]): ReviewArtifact {
+  /**
+   * Drop near-duplicates that the parallel personas surface for the same line.
+   * Key on (file, line, normalized message) — if two personas land identical
+   * findings, prefer the most-severe one; ties go to the first persona seen.
+   */
+  private dedupeFindings(findings: Finding[]): Finding[] {
+    const SEVERITY_RANK: Record<string, number> = { nit: 0, concern: 1, blocker: 2 };
+    const byKey = new Map<string, Finding>();
+    for (const f of findings) {
+      const key = `${f.file}:${f.line}:${normalizeMessage(f.message)}`;
+      const existing = byKey.get(key);
+      if (!existing) {
+        byKey.set(key, f);
+        continue;
+      }
+      if (SEVERITY_RANK[f.severity] > SEVERITY_RANK[existing.severity]) {
+        byKey.set(key, f);
+      }
+    }
+    return [...byKey.values()];
+  }
+
+  private emptyReview(skipped: string[]): ReviewArtifact {
     return {
       summary:
         skipped.length > 0
@@ -135,6 +210,11 @@ export class ReviewEngineService {
       costUsd: 0,
       chunks: 0,
       skippedFiles: skipped,
+      personas: [],
     };
   }
+}
+
+function normalizeMessage(message: string): string {
+  return message.trim().toLowerCase().replace(/\s+/g, ' ');
 }

@@ -14,6 +14,8 @@ const schema = z.object({
     .min(1, 'GITHUB_APP_PRIVATE_KEY is required (PEM or base64-encoded PEM)'),
   ANTHROPIC_API_KEY: z.string().min(1, 'ANTHROPIC_API_KEY is required'),
   ANTHROPIC_DEFAULT_MODEL: z.string().min(1).default('claude-sonnet-4-6'),
+  /** Multi-persona review (#19). When enabled, runs security/perf/maintainability critics in parallel. */
+  MULTI_PERSONA_REVIEW_ENABLED: z.enum(['true', 'false']).default('true'),
 });
 
 export type AppEnv = z.infer<typeof schema>;
