@@ -13,6 +13,7 @@ import { GithubModule } from './modules/github/github.module';
 import { ClaudeModule } from './modules/claude/claude.module';
 import { ReviewEngineModule } from './modules/review-engine/review-engine.module';
 import { PersistenceModule } from './persistence/persistence.module';
+import { FeedbackModule } from './modules/feedback/feedback.module';
 
 @Module({
   imports: [
@@ -52,6 +53,7 @@ import { PersistenceModule } from './persistence/persistence.module';
     GithubModule,
     ClaudeModule,
     ReviewEngineModule,
+    FeedbackModule,
     HealthModule,
     WebhookModule,
     QueueModule,

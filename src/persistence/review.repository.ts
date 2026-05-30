@@ -1,6 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import {
+  FeedbackReaction,
   Finding as PrismaFinding,
+  FindingFeedback,
   PersonaId as PrismaPersonaId,
   Prisma,
   Review,
@@ -198,6 +200,42 @@ export class ReviewRepository {
       },
       include: { findings: true },
       orderBy: { createdAt: 'desc' },
+    });
+  }
+
+  /**
+   * Records author feedback against a finding, identified by the GitHub
+   * inline-comment id we stamped on the finding when the review was posted.
+   * No-op (returns null) when we can't map the comment back to a known finding
+   * (e.g. user replied to a non-bot review comment).
+   *
+   * Uses upsert because the same thread can fire multiple feedback events;
+   * we let the latest reaction win rather than accumulate rows.
+   */
+  async recordFeedbackByCommentId(
+    commentId: bigint,
+    reaction: FeedbackReaction,
+    dismissedBy?: string,
+    dismissedReason?: string,
+  ): Promise<FindingFeedback | null> {
+    const finding = await this.prisma.finding.findFirst({
+      where: { githubCommentId: commentId },
+    });
+    if (!finding) return null;
+
+    return this.prisma.findingFeedback.upsert({
+      where: { findingId: finding.id },
+      create: {
+        findingId: finding.id,
+        reaction,
+        dismissedBy,
+        dismissedReason,
+      },
+      update: {
+        reaction,
+        dismissedBy: dismissedBy ?? undefined,
+        dismissedReason: dismissedReason ?? undefined,
+      },
     });
   }
 
