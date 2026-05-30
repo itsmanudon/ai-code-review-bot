@@ -4,6 +4,7 @@ import { ConfigService } from '@nestjs/config';
 import { BadRequestException, UnauthorizedException } from '@nestjs/common';
 import { EventBus } from '../../events/event-bus.service';
 import { REVIEW_EVENTS } from '../../events/types';
+import { SlashCommandService } from './slash-command.service';
 import { WebhookController } from './webhook.controller';
 import { WebhookDedupeService } from './webhook-dedupe.service';
 
@@ -32,10 +33,12 @@ describe('WebhookController', () => {
   let controller: WebhookController;
   let bus: { emit: jest.Mock };
   let dedupe: { claim: jest.Mock };
+  let slashCommands: { handle: jest.Mock };
 
   beforeEach(async () => {
     bus = { emit: jest.fn() };
     dedupe = { claim: jest.fn().mockResolvedValue(true) };
+    slashCommands = { handle: jest.fn().mockResolvedValue(undefined) };
 
     const config = {
       getOrThrow: jest.fn().mockReturnValue(SECRET),
@@ -48,6 +51,7 @@ describe('WebhookController', () => {
         { provide: ConfigService, useValue: config },
         { provide: WebhookDedupeService, useValue: dedupe },
         { provide: EventBus, useValue: bus },
+        { provide: SlashCommandService, useValue: slashCommands },
       ],
     }).compile();
     controller = moduleRef.get(WebhookController);
@@ -139,5 +143,53 @@ describe('WebhookController', () => {
     await expect(call({ body: pullRequestPayload({ pull_request: {} }) })).rejects.toThrow(
       BadRequestException,
     );
+  });
+
+  describe('issue_comment dispatch', () => {
+    const commentBody = (overrides: Record<string, unknown> = {}) => ({
+      action: 'created',
+      installation: { id: 99 },
+      repository: { name: 'app', owner: { login: 'acme' } },
+      issue: { number: 7, pull_request: { url: 'https://example.com' } },
+      comment: { id: 555, body: '/review' },
+      sender: { login: 'alice', type: 'User' },
+      ...overrides,
+    });
+
+    it('dispatches a PR comment to the slash-command service', async () => {
+      await call({ event: 'issue_comment', body: commentBody() });
+      expect(slashCommands.handle).toHaveBeenCalledTimes(1);
+      expect(slashCommands.handle).toHaveBeenCalledWith(
+        expect.objectContaining({
+          owner: 'acme',
+          repo: 'app',
+          prNumber: 7,
+          sender: 'alice',
+          senderType: 'User',
+          commentBody: '/review',
+          commentId: 555,
+        }),
+      );
+      expect(bus.emit).not.toHaveBeenCalled();
+    });
+
+    it('ignores issue comments on issues (not PRs)', async () => {
+      await call({
+        event: 'issue_comment',
+        body: commentBody({ issue: { number: 7 } }), // no pull_request field
+      });
+      expect(slashCommands.handle).not.toHaveBeenCalled();
+    });
+
+    it('ignores edited/deleted comment actions', async () => {
+      await call({ event: 'issue_comment', body: commentBody({ action: 'edited' }) });
+      expect(slashCommands.handle).not.toHaveBeenCalled();
+    });
+
+    it('throws BadRequest on malformed issue_comment payload', async () => {
+      await expect(
+        call({ event: 'issue_comment', body: commentBody({ comment: {} }) }),
+      ).rejects.toThrow(BadRequestException);
+    });
   });
 });

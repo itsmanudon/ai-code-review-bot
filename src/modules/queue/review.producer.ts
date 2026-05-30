@@ -6,7 +6,8 @@ import { PrReviewRequestedPayload, REVIEW_EVENTS } from '../../events/types';
 import { REVIEW_JOB_NAME, REVIEW_QUEUE_NAME } from './queue.constants';
 
 export function buildJobId(payload: PrReviewRequestedPayload): string {
-  return `${payload.owner}/${payload.repo}:${payload.prNumber}:${payload.headSha}`;
+  const base = `${payload.owner}/${payload.repo}:${payload.prNumber}:${payload.headSha}`;
+  return payload.jobIdSuffix ? `${base}:${payload.jobIdSuffix}` : base;
 }
 
 @Injectable()
