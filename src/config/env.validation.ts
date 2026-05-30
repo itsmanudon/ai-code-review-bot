@@ -5,6 +5,7 @@ const schema = z.object({
   PORT: z.coerce.number().int().positive().default(3000),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
   REDIS_URL: z.string().url().default('redis://localhost:6379'),
+  DATABASE_URL: z.string().min(1, 'DATABASE_URL is required (Postgres connection string)'),
   BULL_CONCURRENCY: z.coerce.number().int().positive().default(5),
   WEBHOOK_DEDUPE_TTL_SECONDS: z.coerce.number().int().positive().default(86_400),
   GITHUB_WEBHOOK_SECRET: z.string().min(16, 'GITHUB_WEBHOOK_SECRET must be at least 16 characters'),
