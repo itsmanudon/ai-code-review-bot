@@ -4,6 +4,7 @@ import { Octokit } from '@octokit/rest';
 import { retry } from '@octokit/plugin-retry';
 import { createAppAuth } from '@octokit/auth-app';
 import { decodeGithubPrivateKey } from '../../config/env.validation';
+import { RateLimitTracker } from './rate-limit.tracker';
 
 // Octokit with retry plugin — respects Retry-After and x-ratelimit headers,
 // exponential backoff for 5xx, and skips retries on 4xx (except 408/429).
@@ -19,7 +20,10 @@ export class GithubAuthService {
   private readonly retries: number;
   private readonly cache = new Map<number, AuthenticatedOctokit>();
 
-  constructor(config: ConfigService) {
+  constructor(
+    config: ConfigService,
+    private readonly rateLimit: RateLimitTracker,
+  ) {
     this.appId = config.getOrThrow<number>('GITHUB_APP_ID');
     this.privateKey = decodeGithubPrivateKey(config.getOrThrow<string>('GITHUB_APP_PRIVATE_KEY'));
     this.retries = config.get<number>('GITHUB_API_RETRIES', 3);
@@ -44,6 +48,18 @@ export class GithubAuthService {
         error: (msg: string) => this.logger.error(`octokit: ${msg}`),
       },
     });
+
+    // Record GitHub's reported rate-limit headers off every response so the
+    // rest of the app can tell when this installation is running low (#12).
+    client.hook.after('request', (response) => {
+      const headers = response.headers as Record<string, string | undefined>;
+      this.rateLimit.record(
+        installationId,
+        Number(headers['x-ratelimit-remaining']),
+        Number(headers['x-ratelimit-limit']),
+      );
+    });
+
     this.cache.set(installationId, client);
     return client;
   }
