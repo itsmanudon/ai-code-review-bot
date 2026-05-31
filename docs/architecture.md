@@ -6,6 +6,10 @@ queue, and a worker orchestrates the review pipeline off-request. Modules are
 glued together with in-process domain events (`@nestjs/event-emitter`) at the
 entry point, and by direct service calls inside the worker.
 
+> This is the system-level overview. For module-by-module detail see
+> [backend/](./backend/README.md); for the full doc index see
+> [docs/README.md](./README.md).
+
 ## Module responsibilities
 
 | Module | Responsibility |
@@ -19,7 +23,9 @@ entry point, and by direct service calls inside the worker.
 | `guardrails` | Per-installation daily caps, per-review pre-flight cost ceiling, spend recording (Redis). |
 | `persistence` | Prisma over Postgres — review rows, findings, feedback, and spend rollups. |
 | `redis` | Shared ioredis client (dedupe, guardrail counters, PR cache). |
-| `observability` | Structured logging (pino) and Prometheus metrics. |
+| `observability` | Structured logging (pino) and Prometheus metrics; `/metrics` + `/health`. |
+| `feedback` | Capture author engagement on findings (replies, resolved threads) back into Postgres (#21). |
+| `admin` | Bearer-gated `/admin/spend/:id` cost API and the Bull Board queue dashboard at `/admin/queues`. |
 
 ## Request → review flow
 
