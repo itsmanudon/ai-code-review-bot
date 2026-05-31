@@ -31,10 +31,14 @@ export const reviewSchema = z.object({
   overall_recommendation: z.enum(RECOMMENDATION),
 });
 
-export type Finding = z.infer<typeof findingSchema>;
+export type Finding = z.infer<typeof findingSchema> & {
+  /** Which persona surfaced this finding. Engine-assigned; not in the Claude output schema. */
+  persona?: 'generalist' | 'security' | 'performance' | 'maintainability';
+};
 export type ReviewResult = z.infer<typeof reviewSchema>;
 
-export interface ReviewArtifact extends ReviewResult {
+export interface ReviewArtifact extends Omit<ReviewResult, 'findings'> {
+  findings: Finding[];
   /** Model used, e.g. "claude-sonnet-4-6". */
   model: string;
   /** Prompt+schema version. */
@@ -45,4 +49,6 @@ export interface ReviewArtifact extends ReviewResult {
   chunks: number;
   /** Paths filtered out before chunking (generated, binary, etc.). */
   skippedFiles: string[];
+  /** Personas invoked, in order. Single-element when multi-persona is disabled. */
+  personas: string[];
 }

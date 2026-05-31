@@ -12,9 +12,13 @@ function stubResolver(): ContextResolver {
   } as unknown as ContextResolver;
 }
 
-function stubConfig(): ConfigService {
+function stubConfig(multiPersona = 'false'): ConfigService {
   return {
-    get: jest.fn().mockReturnValue('claude-sonnet-4-6'),
+    get: jest.fn((key: string, def: unknown) => {
+      if (key === 'MULTI_PERSONA_REVIEW_ENABLED') return multiPersona;
+      if (key === 'ANTHROPIC_DEFAULT_MODEL') return 'claude-sonnet-4-6';
+      return def;
+    }),
     getOrThrow: jest.fn().mockReturnValue('claude-sonnet-4-6'),
   } as unknown as ConfigService;
 }
