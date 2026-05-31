@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { RedisService } from '../../redis/redis.service';
 import { GithubAuthService } from './github-auth.service';
 import { ChangedFile, ChangedFileStatus, PullRequestContext } from './types';
 
@@ -6,11 +7,20 @@ import { ChangedFile, ChangedFileStatus, PullRequestContext } from './types';
 const GITHUB_PR_FILES_HARD_CAP = 3000;
 const PAGE_SIZE = 100;
 
+// Re-reviews on the same head SHA shouldn't re-hit the GitHub API. Cache the
+// normalized context per (repo, PR, head_sha) for 30 minutes (#4).
+const PR_CONTEXT_CACHE_TTL_SECONDS = 1800;
+
 export interface FetchPrInput {
   installationId: number;
   owner: string;
   repo: string;
   prNumber: number;
+  /**
+   * Head SHA, when the caller already knows it (it's on the webhook payload).
+   * Enables the per-SHA response cache; omit it to bypass the cache.
+   */
+  headSha?: string;
 }
 
 export interface CompareCommitsInput {
@@ -32,9 +42,27 @@ export interface DeltaFiles {
 export class GithubPrService {
   private readonly logger = new Logger(GithubPrService.name);
 
-  constructor(private readonly auth: GithubAuthService) {}
+  constructor(
+    private readonly auth: GithubAuthService,
+    private readonly redis: RedisService,
+  ) {}
 
   async fetchPr(input: FetchPrInput): Promise<PullRequestContext> {
+    const cacheKey = input.headSha
+      ? `pr:ctx:${input.owner}/${input.repo}#${input.prNumber}@${input.headSha}`
+      : null;
+    if (cacheKey) {
+      const cached = await this.readCache(cacheKey);
+      if (cached) return cached;
+    }
+
+    const ctx = await this.fetchPrUncached(input);
+
+    if (cacheKey) await this.writeCache(cacheKey, ctx);
+    return ctx;
+  }
+
+  private async fetchPrUncached(input: FetchPrInput): Promise<PullRequestContext> {
     const octokit = this.auth.forInstallation(input.installationId);
     const { owner, repo, prNumber } = input;
 
@@ -87,6 +115,29 @@ export class GithubPrService {
       totalFiles,
       truncated,
     };
+  }
+
+  /** Cache reads/writes are best-effort: a Redis hiccup must never fail a review. */
+  private async readCache(key: string): Promise<PullRequestContext | null> {
+    try {
+      const raw = await this.redis.client.get(key);
+      return raw ? (JSON.parse(raw) as PullRequestContext) : null;
+    } catch (err) {
+      this.logger.warn(`PR context cache read failed (${key}): ${this.errMsg(err)}`);
+      return null;
+    }
+  }
+
+  private async writeCache(key: string, ctx: PullRequestContext): Promise<void> {
+    try {
+      await this.redis.client.set(key, JSON.stringify(ctx), 'EX', PR_CONTEXT_CACHE_TTL_SECONDS);
+    } catch (err) {
+      this.logger.warn(`PR context cache write failed (${key}): ${this.errMsg(err)}`);
+    }
+  }
+
+  private errMsg(err: unknown): string {
+    return err instanceof Error ? err.message : String(err);
   }
 
   /**

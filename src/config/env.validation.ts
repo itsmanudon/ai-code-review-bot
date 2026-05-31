@@ -35,7 +35,7 @@ const schema = z.object({
   // Global circuit breaker — hourly cap across all installations.
   GLOBAL_HOURLY_USD_CAP: z.coerce.number().positive().default(100),
   // Bearer token for the /admin/* surface (spend endpoint, Bull Board). When
-  // unset, admin routes are disabled — there is no unauthenticated admin access.
+  // unset, admin routes are disabled (503) — there is no unauthenticated access.
   ADMIN_TOKEN: z.string().min(16, 'ADMIN_TOKEN must be at least 16 characters').optional(),
 });
 
