@@ -1,14 +1,11 @@
 import * as crypto from 'crypto';
 import { Test } from '@nestjs/testing';
-import { ConfigService } from '@nestjs/config';
 import { INestApplication } from '@nestjs/common';
 import { getQueueToken } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
-import { AppModule } from '../../src/app.module';
 import { ClaudeService } from '../../src/modules/claude/claude.service';
 import { GithubAuthService } from '../../src/modules/github/github-auth.service';
 import { PrismaService } from '../../src/persistence/prisma.service';
-import { RedisService } from '../../src/redis/redis.service';
 import { REVIEW_QUEUE_NAME } from '../../src/modules/queue/queue.constants';
 import { startInfra, dockerAvailable, TestInfra } from './support/containers';
 import {
@@ -94,31 +91,29 @@ describeIntegration('review pipeline (integration)', () => {
   beforeAll(async () => {
     infra = await startInfra();
 
-    // BullMQ and Prisma read process.env late (at init / $connect), so they pick
-    // up these container URLs. ConfigModule, however, snapshots env when AppModule
-    // is first imported — earlier than this hook runs — so ConfigService keeps the
-    // build-time REDIS_URL. We therefore override RedisService below with one bound
-    // to the container, instead of relying on the (already-frozen) config value.
+    // Set env BEFORE AppModule is loaded: ConfigModule.forRoot() reads process.env
+    // when app.module.ts is first evaluated, so AppModule is require()'d below
+    // (not statically imported) to guarantee ConfigService sees these values.
     process.env.DATABASE_URL = infra.databaseUrl;
     process.env.REDIS_URL = infra.redisUrl;
+    process.env.MULTI_PERSONA_REVIEW_ENABLED = 'false'; // single generalist call
+    process.env.CONTEXT_AWARE_REVIEW_ENABLED = 'false'; // skip related-file fetch
     // Production logging = structured JSON, no pino-pretty worker-thread transport,
-    // which keeps teardown clean and fast. (read directly from env at init)
+    // which keeps teardown clean and fast.
     process.env.NODE_ENV = 'production';
+
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { AppModule } = require('../../src/app.module');
 
     fakeClaude = new FakeClaudeService();
     state = createFakeGithubState(prGetData(), prFilesData());
     const octokit = createFakeOctokit(state);
-    const redis = new RedisService({
-      getOrThrow: () => infra.redisUrl,
-    } as unknown as ConfigService);
 
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(ClaudeService)
       .useValue(fakeClaude)
       .overrideProvider(GithubAuthService)
       .useValue(new FakeGithubAuthService(octokit))
-      .overrideProvider(RedisService)
-      .useValue(redis)
       .compile();
 
     app = moduleRef.createNestApplication({ rawBody: true });
@@ -157,9 +152,9 @@ describeIntegration('review pipeline (integration)', () => {
     expect(review.findings).toHaveLength(1);
     expect(review.findings[0].filePath).toBe('src/calculator.ts');
 
-    // The engine called Claude at least once (1 chunk × N personas, depending on
-    // config). However many calls, the findings merge into a single review.
-    expect(fakeClaude.calls.length).toBeGreaterThanOrEqual(1);
+    // Exactly one Claude call: single chunk, single (generalist) persona since
+    // multi-persona is disabled for this run.
+    expect(fakeClaude.calls).toHaveLength(1);
 
     // Poster posted exactly one review with one inline comment on the hunk line.
     expect(state.createdReviews).toHaveLength(1);
