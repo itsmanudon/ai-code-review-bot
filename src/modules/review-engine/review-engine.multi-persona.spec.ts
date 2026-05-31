@@ -145,6 +145,10 @@ describe('ReviewEngineService — multi-persona', () => {
     expect(result.overall_recommendation).toBe('request_changes');
     expect(result.costUsd).toBeCloseTo(0.003, 10);
 
+    // Token totals roll up across all three persona calls (100 in / 50 out each).
+    expect(result.usage.inputTokens).toBe(300);
+    expect(result.usage.outputTokens).toBe(150);
+
     // Summary groups by persona
     expect(result.summary).toContain('**Security:**');
     expect(result.summary).toContain('**Performance:**');
