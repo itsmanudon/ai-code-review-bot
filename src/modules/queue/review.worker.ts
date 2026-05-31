@@ -100,6 +100,7 @@ export class ReviewWorker extends WorkerHost {
         owner: p.owner,
         repo: p.repo,
         prNumber: p.prNumber,
+        headSha: p.headSha,
       });
 
       // #23 — for synchronize events, look up the prior completed review and
@@ -207,6 +208,7 @@ export class ReviewWorker extends WorkerHost {
         owner: p.owner,
         repo: p.repo,
         prNumber: p.prNumber,
+        headSha: p.headSha,
       });
       await this.poster.postNotice(ctx, p.installationId, reason);
     } catch (err) {
