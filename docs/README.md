@@ -30,8 +30,27 @@ Postgres.
 | [backend/](./backend/README.md) | The service internals, module by module. |
 | [middleware/](./middleware/README.md) | The HTTP request-path cross-cutting layer (rawBody, signature, logging, guards). |
 | [database/](./database/README.md) | Postgres schema, ER diagram, repositories, migrations. |
+| [schema/](./schema/README.md) | Data & API contracts: Claude I/O, events, the job, GitHub DTOs, HTTP, env. |
 | [frontend/](./frontend/README.md) | UI surfaces (there is no first-party SPA — read this to understand why). |
 | [runbooks/](./runbooks/README.md) | Operational guides: local dev, deploy, cost, queue ops, incidents. |
+
+Working in this repo with an AI agent? The repo-root [CLAUDE.md](../CLAUDE.md)
+(plus [`src/CLAUDE.md`](../src/CLAUDE.md) and [`test/CLAUDE.md`](../test/CLAUDE.md))
+distills the conventions and gotchas these docs cover.
+
+## Common commands
+
+| Command | What it does |
+|---|---|
+| `make dev` | Docker stack (app + redis + postgres), tails app logs |
+| `npm run start:dev` | Watch mode on host Node (needs Redis + Postgres reachable) |
+| `npm test` | Unit tests — DB-free, 80% coverage gate |
+| `npm run test:integration` | Integration tests against throwaway testcontainers |
+| `npm run lint` / `npm run format` | ESLint / Prettier |
+| `npm run db:migrate:dev` | Create + apply a Prisma migration |
+| `npm run config:print` | Print validated config with secrets masked |
+
+Full local-dev setup: [runbooks/local-development.md](./runbooks/local-development.md).
 
 ## The 30-second mental model
 

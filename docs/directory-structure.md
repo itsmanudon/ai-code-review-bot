@@ -101,7 +101,7 @@ ai-code-review-bot/
 │       ├── review-repository.integration-spec.ts
 │       └── golden-prompt.integration-spec.ts  # Live API, gated by RUN_LIVE_PROMPT_TESTS
 │
-├── docs/                            # You are here
+├── docs/                            # You are here — backend/ database/ schema/ middleware/ frontend/ runbooks/
 ├── scripts/                         # print-config.ts (config:print)
 ├── Dockerfile                       # Multi-stage build → non-root runtime image
 ├── docker-compose.yml               # Local stack: app + redis + postgres
@@ -119,5 +119,6 @@ ai-code-review-bot/
 | the Claude prompt? | `src/modules/review-engine/prompt.ts` |
 | the cost caps? | `src/modules/guardrails/guardrails.service.ts` + `src/config/env.validation.ts` |
 | the DB schema? | `prisma/schema.prisma` |
+| the data/API contracts? | [`docs/schema/`](./schema/README.md) (Claude I/O, events, job, DTOs, HTTP, env) |
 | the env var list? | `.env.example` + `src/config/env.validation.ts` |
 | the admin spend API? | `src/modules/admin/admin.controller.ts` |
