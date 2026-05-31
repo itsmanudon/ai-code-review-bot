@@ -83,7 +83,12 @@ describe('ReviewEngineService', () => {
       },
     ];
     const claude = { complete: jest.fn() } as unknown as ClaudeService;
-    const engine = new ReviewEngineService(claude, new ReviewChunker(), stubResolver(), stubConfig());
+    const engine = new ReviewEngineService(
+      claude,
+      new ReviewChunker(),
+      stubResolver(),
+      stubConfig(),
+    );
 
     const result = await engine.review(ctx, 1);
 
@@ -110,7 +115,12 @@ describe('ReviewEngineService', () => {
       overall_recommendation: 'comment',
     };
     const claude = mockClaude(claudeOutput);
-    const engine = new ReviewEngineService(claude, new ReviewChunker(), stubResolver(), stubConfig());
+    const engine = new ReviewEngineService(
+      claude,
+      new ReviewChunker(),
+      stubResolver(),
+      stubConfig(),
+    );
 
     const result = await engine.review(makeCtx(), 1);
 
@@ -188,7 +198,12 @@ describe('ReviewEngineService', () => {
         }),
     } as unknown as ClaudeService;
 
-    const engine = new ReviewEngineService(claude, new ReviewChunker(), stubResolver(), stubConfig());
+    const engine = new ReviewEngineService(
+      claude,
+      new ReviewChunker(),
+      stubResolver(),
+      stubConfig(),
+    );
     const result = await engine.review(ctx, 1);
 
     expect(claude.complete).toHaveBeenCalledTimes(2);
@@ -242,7 +257,12 @@ describe('ReviewEngineService', () => {
       }),
     } as unknown as ClaudeService;
 
-    const engine = new ReviewEngineService(claude, new ReviewChunker(), stubResolver(), stubConfig());
+    const engine = new ReviewEngineService(
+      claude,
+      new ReviewChunker(),
+      stubResolver(),
+      stubConfig(),
+    );
     const result = await engine.review(ctx, 1);
 
     expect(result.findings).toHaveLength(1);
@@ -250,7 +270,12 @@ describe('ReviewEngineService', () => {
 
   it('throws a helpful error when Claude returns schema-invalid JSON', async () => {
     const claude = mockClaude({ summary: 'no findings field' });
-    const engine = new ReviewEngineService(claude, new ReviewChunker(), stubResolver(), stubConfig());
+    const engine = new ReviewEngineService(
+      claude,
+      new ReviewChunker(),
+      stubResolver(),
+      stubConfig(),
+    );
     await expect(engine.review(makeCtx(), 1)).rejects.toThrow(/schema validation/);
   });
 });

@@ -1,0 +1,14 @@
+{
+  "moduleFileExtensions": ["js", "json", "ts"],
+  "rootDir": "..",
+  "testEnvironment": "node",
+  "testRegex": ".integration-spec.ts$",
+  "transform": {
+    "^.+\\.(t|j)s$": "ts-jest"
+  },
+  "transformIgnorePatterns": [
+    "/node_modules/(?!(@octokit|universal-user-agent|before-after-hook|deprecation|fast-content-type-parse|universal-github-app-jwt|toad-cache)/)"
+  ],
+  "setupFiles": ["<rootDir>/test/jest.setup.ts"],
+  "testTimeout": 180000
+}

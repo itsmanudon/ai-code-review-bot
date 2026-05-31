@@ -125,7 +125,12 @@ describe('ReviewEngineService — multi-persona', () => {
       return personaResponses.maintainability;
     });
 
-    const engine = new ReviewEngineService(claude, new ReviewChunker(), stubResolver(), stubConfig());
+    const engine = new ReviewEngineService(
+      claude,
+      new ReviewChunker(),
+      stubResolver(),
+      stubConfig(),
+    );
     const result = await engine.review(ctx(), 1);
 
     // 3 personas × 1 chunk = 3 Claude calls
@@ -171,7 +176,12 @@ describe('ReviewEngineService — multi-persona', () => {
       };
     });
 
-    const engine = new ReviewEngineService(claude, new ReviewChunker(), stubResolver(), stubConfig());
+    const engine = new ReviewEngineService(
+      claude,
+      new ReviewChunker(),
+      stubResolver(),
+      stubConfig(),
+    );
     const result = await engine.review(ctx(), 1);
 
     expect(result.findings).toHaveLength(1);
@@ -215,7 +225,12 @@ describe('ReviewEngineService — multi-persona', () => {
       findings: [],
       overall_recommendation: 'approve',
     }));
-    const engine = new ReviewEngineService(claude, new ReviewChunker(), stubResolver(), stubConfig());
+    const engine = new ReviewEngineService(
+      claude,
+      new ReviewChunker(),
+      stubResolver(),
+      stubConfig(),
+    );
     const result = await engine.review(docCtx, 1);
 
     expect((claude.complete as jest.Mock).mock.calls).toHaveLength(1);
