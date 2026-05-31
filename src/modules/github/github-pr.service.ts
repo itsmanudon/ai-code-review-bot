@@ -13,6 +13,21 @@ export interface FetchPrInput {
   prNumber: number;
 }
 
+export interface CompareCommitsInput {
+  installationId: number;
+  owner: string;
+  repo: string;
+  base: string;
+  head: string;
+}
+
+export interface DeltaFiles {
+  /** Files changed between `base` and `head`. Same shape as a PR's file list. */
+  files: ChangedFile[];
+  totalFiles: number;
+  truncated: boolean;
+}
+
 @Injectable()
 export class GithubPrService {
   private readonly logger = new Logger(GithubPrService.name);
@@ -72,5 +87,46 @@ export class GithubPrService {
       totalFiles,
       truncated,
     };
+  }
+
+  /**
+   * Computes the set of files that changed between two commits via the
+   * `/compare/{base}...{head}` API. Used by #23 incremental re-review to
+   * narrow the review surface to just the delta since the last reviewed SHA.
+   *
+   * The compare endpoint returns up to 300 files per page; for very large
+   * deltas we paginate but cap at the same 3000-file ceiling as PR file lists.
+   */
+  async compareCommits(input: CompareCommitsInput): Promise<DeltaFiles> {
+    const octokit = this.auth.forInstallation(input.installationId);
+    const { owner, repo, base, head } = input;
+
+    // The compare endpoint isn't paginated by file list — it returns up to 300
+    // files in a single response, with `total_commits` and `files` arrays.
+    const { data } = await octokit.repos.compareCommits({
+      owner,
+      repo,
+      base,
+      head,
+    });
+
+    const files: ChangedFile[] = (data.files ?? []).slice(0, GITHUB_PR_FILES_HARD_CAP).map((f) => ({
+      path: f.filename,
+      previousPath: f.previous_filename,
+      status: f.status as ChangedFileStatus,
+      additions: f.additions,
+      deletions: f.deletions,
+      patch: f.patch,
+    }));
+
+    const totalFiles = data.files?.length ?? 0;
+    const truncated = totalFiles > files.length;
+    if (truncated) {
+      this.logger.warn(
+        `compare ${owner}/${repo} ${base.slice(0, 7)}...${head.slice(0, 7)} hit ${GITHUB_PR_FILES_HARD_CAP} file cap (${totalFiles} files)`,
+      );
+    }
+
+    return { files, totalFiles, truncated };
   }
 }

@@ -5,6 +5,7 @@ const schema = z.object({
   PORT: z.coerce.number().int().positive().default(3000),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
   REDIS_URL: z.string().url().default('redis://localhost:6379'),
+  DATABASE_URL: z.string().min(1, 'DATABASE_URL is required (Postgres connection string)'),
   BULL_CONCURRENCY: z.coerce.number().int().positive().default(5),
   WEBHOOK_DEDUPE_TTL_SECONDS: z.coerce.number().int().positive().default(86_400),
   GITHUB_WEBHOOK_SECRET: z.string().min(16, 'GITHUB_WEBHOOK_SECRET must be at least 16 characters'),
@@ -16,6 +17,23 @@ const schema = z.object({
   ANTHROPIC_DEFAULT_MODEL: z.string().min(1).default('claude-sonnet-4-6'),
   /** Multi-persona review (#19). When enabled, runs security/perf/maintainability critics in parallel. */
   MULTI_PERSONA_REVIEW_ENABLED: z.enum(['true', 'false']).default('true'),
+  /** Incremental re-review (#23). When enabled, synchronize events review only the delta. */
+  INCREMENTAL_REVIEW_ENABLED: z.enum(['true', 'false']).default('true'),
+  // Context-aware review (#20). When enabled, the bot fetches imported files at
+  // head_sha and feeds them to Claude as read-only reference material.
+  CONTEXT_AWARE_REVIEW_ENABLED: z
+    .enum(['true', 'false'])
+    .default('true')
+    .transform((v) => v === 'true'),
+  CONTEXT_FILES_MAX: z.coerce.number().int().min(0).max(20).default(5),
+  ANTHROPIC_MAX_RETRIES: z.coerce.number().int().min(0).max(10).default(3),
+  GITHUB_API_RETRIES: z.coerce.number().int().min(0).max(10).default(3),
+  // Guardrails — per-installation daily caps.
+  MAX_REVIEWS_PER_INSTALLATION_PER_DAY: z.coerce.number().int().positive().default(200),
+  MAX_USD_PER_INSTALLATION_PER_DAY: z.coerce.number().positive().default(20),
+  MAX_USD_PER_REVIEW: z.coerce.number().positive().default(0.5),
+  // Global circuit breaker — hourly cap across all installations.
+  GLOBAL_HOURLY_USD_CAP: z.coerce.number().positive().default(100),
 });
 
 export type AppEnv = z.infer<typeof schema>;

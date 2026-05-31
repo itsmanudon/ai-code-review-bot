@@ -23,6 +23,12 @@ export interface PrReviewRequestedPayload extends PrCoordinates {
   deliveryId: string;
   action: PrAction;
   enqueuedAt: string;
+  /**
+   * Optional suffix appended to the BullMQ jobId. Lets command-triggered
+   * reviews (`/review`) bypass the same-head-SHA dedupe that's intentional
+   * for webhook-triggered ones.
+   */
+  jobIdSuffix?: string;
 }
 
 export interface PrReviewStartedPayload extends PrCoordinates {

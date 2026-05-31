@@ -1,8 +1,17 @@
 import { Test } from '@nestjs/testing';
 import { ConfigService } from '@nestjs/config';
 import Anthropic from '@anthropic-ai/sdk';
+import { MetricsService } from '../../observability/metrics.service';
 import { ClaudeService } from './claude.service';
 import { computeCostUsd } from './pricing';
+
+function stubMetrics(): MetricsService {
+  return {
+    recordReview: jest.fn(),
+    recordClaudeUsage: jest.fn(),
+    recordClaudeCost: jest.fn(),
+  } as unknown as MetricsService;
+}
 
 // Use a real Anthropic client constructor so the SDK validates the API key shape,
 // then stub messages.create per-test.
@@ -24,8 +33,13 @@ async function buildService(model = 'claude-sonnet-4-6'): Promise<ClaudeService>
             if (key === 'ANTHROPIC_DEFAULT_MODEL') return model;
             throw new Error(`unexpected key ${key}`);
           }),
+          get: jest.fn((key: string, def: unknown) => {
+            if (key === 'ANTHROPIC_MAX_RETRIES') return 3;
+            return def;
+          }),
         },
       },
+      { provide: MetricsService, useValue: stubMetrics() },
     ],
   }).compile();
   return moduleRef.get(ClaudeService);

@@ -1,0 +1,160 @@
+// Schema for the ai-code-review-bot persistence layer (#14).
+//
+// Design notes:
+// - `Installation` is keyed by GitHub installation id (BigInt). Per-installation
+//   caps now live here instead of being global env values — supports #12 follow-up.
+// - `Review` is keyed by (installationId, owner, repo, prNumber, headSha) so a
+//   redelivered webhook on the same SHA finds the existing row and short-circuits
+//   instead of re-running.
+// - `Finding` carries the persona that produced it (#19) and a nullable
+//   github_comment_id so #21 can wire feedback (👍/dismiss) back to the right row.
+// - `FindingFeedback` is the durable form of the feedback loop (#21) — kept
+//   separate from Finding so dismissals can carry actor + reason without
+//   denormalizing the finding row.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum ReviewStatus {
+  pending      // row created at webhook time; worker hasn't started yet
+  running
+  completed
+  failed
+  skipped      // budget exhausted or pre-flight rejected (#12)
+}
+
+enum ReviewOutcome {
+  approve
+  comment
+  request_changes
+}
+
+enum FindingSeverity {
+  blocker
+  concern
+  nit
+}
+
+enum FindingCategory {
+  bug
+  security
+  perf
+  maintainability
+  tests
+  docs
+}
+
+enum PersonaId {
+  generalist
+  security
+  performance
+  maintainability
+}
+
+enum FeedbackReaction {
+  addressed     // author pushed a commit that changes the flagged lines
+  acknowledged  // reply or 👍
+  dismissed     // thread resolved without changes, or 👎
+  disputed      // reply disagrees
+}
+
+model Installation {
+  // GitHub installation id — BigInt because GitHub uses 64-bit ids.
+  id                BigInt   @id
+  account           String   // "owner" of the installation (e.g. "acme")
+  plan              String   @default("free")
+  dailyReviewCap    Int      @default(200)
+  dailyUsdCap       Decimal  @default(20.0) @db.Decimal(10, 4)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  reviews           Review[]
+
+  @@map("installations")
+}
+
+model Review {
+  id                String        @id @default(cuid())
+  installationId    BigInt
+  owner             String
+  repo              String
+  prNumber          Int
+  headSha           String
+  promptVersion     String
+  model             String
+  status            ReviewStatus  @default(pending)
+
+  startedAt         DateTime?
+  finishedAt        DateTime?
+
+  inputTokens       Int           @default(0)
+  outputTokens      Int           @default(0)
+  cacheReadTokens   Int           @default(0)
+  cacheWriteTokens  Int           @default(0)
+  costUsd           Decimal       @default(0) @db.Decimal(10, 6)
+
+  outcome           ReviewOutcome?
+  // Why the review was skipped (budget exhausted, pre-flight, etc.) when status='skipped'.
+  skipReason        String?
+  // Last error message when status='failed'.
+  failureReason     String?
+
+  // Personas invoked, JSONB array of PersonaId values.
+  personas          Json          @default("[]")
+
+  // GitHub review id (returned by pulls.createReview) when status='completed'.
+  githubReviewId    BigInt?
+
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  installation      Installation  @relation(fields: [installationId], references: [id])
+  findings          Finding[]
+
+  // Server-side idempotency — webhook dedupe-by-head-sha.
+  @@unique([installationId, owner, repo, prNumber, headSha])
+  // Cost-by-installation-and-day rolls up; index supports that query.
+  @@index([installationId, createdAt])
+  @@map("reviews")
+}
+
+model Finding {
+  id              String           @id @default(cuid())
+  reviewId        String
+  filePath        String
+  lineNumber      Int
+  severity        FindingSeverity
+  category        FindingCategory
+  persona         PersonaId?
+  message         String
+  suggestion      String?
+  // GitHub review-comment id once the inline comment is posted; null for demoted findings.
+  githubCommentId BigInt?
+
+  createdAt       DateTime         @default(now())
+
+  review          Review           @relation(fields: [reviewId], references: [id], onDelete: Cascade)
+  feedback        FindingFeedback?
+
+  @@index([reviewId])
+  @@index([githubCommentId])
+  @@map("findings")
+}
+
+model FindingFeedback {
+  findingId         String           @id
+  reaction          FeedbackReaction
+  dismissedBy       String?          // GitHub login of the user who dismissed/resolved
+  dismissedReason   String?
+  createdAt         DateTime         @default(now())
+
+  finding           Finding          @relation(fields: [findingId], references: [id], onDelete: Cascade)
+
+  @@map("finding_feedback")
+}

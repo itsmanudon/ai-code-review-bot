@@ -1,0 +1,70 @@
+# Local dev stack: app + Redis + Postgres. Bring up with `make dev` or `docker compose up`.
+#
+# Postgres is included even though persistence (#14) hasn't landed yet — having the
+# service up locally lets us iterate against migrations as soon as that PR opens.
+#
+# The bot's BullMQ worker runs in-process with the HTTP server today, so this compose
+# defines a single `app` service. To scale workers horizontally, run multiple replicas
+# of the same image (see README); we don't pre-split here because that requires a
+# separate entry point and adds complexity for no current benefit.
+
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: ai-code-review-bot:dev
+    container_name: acr-bot-app
+    ports:
+      - "3000:3000"
+    env_file:
+      - .env
+    environment:
+      # Point at the in-network service names regardless of what .env says.
+      REDIS_URL: redis://redis:6379
+      DATABASE_URL: postgres://app:app@postgres:5432/ai_code_review_bot
+    depends_on:
+      redis:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:3000/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+
+  redis:
+    image: redis:7-alpine
+    container_name: acr-bot-redis
+    ports:
+      # Exposed for debugging (redis-cli from the host); remove in production overlay.
+      - "6379:6379"
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: acr-bot-postgres
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: app
+      POSTGRES_DB: ai_code_review_bot
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U app -d ai_code_review_bot"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  postgres-data:

@@ -1,11 +1,20 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ClaudeService } from '../claude/claude.service';
+import { MODEL_PRICING } from '../claude/pricing';
 import { PullRequestContext } from '../github/types';
-import { Chunk, ReviewChunker } from './chunker';
+import { Chunk, ReviewChunker, estimateTokens } from './chunker';
+import { ContextResolver, ContextFile } from './context-resolver';
 import { PERSONAS, PersonaDef, choosePersonas } from './personas';
-import { PROMPT_VERSION, REVIEW_OUTPUT_SCHEMA, renderUserPrompt } from './prompt';
+import {
+  PROMPT_VERSION,
+  REVIEW_OUTPUT_SCHEMA,
+  SYSTEM_PROMPT,
+  renderUserPrompt,
+} from './prompt';
 import { Finding, Recommendation, ReviewArtifact, reviewSchema } from './types';
+
+const PER_CHUNK_TOKEN_BUDGET = 40_000;
 
 const RECOMMENDATION_WEIGHT: Record<Recommendation, number> = {
   approve: 0,
@@ -23,6 +32,14 @@ interface PersonaChunkResult {
   model: string;
 }
 
+export interface CostEstimate {
+  chunks: number;
+  skipped: string[];
+  estimatedTokens: number;
+  /** Lower bound — input tokens only, no output tokens or cache misses accounted for. */
+  estimatedUsd: number;
+}
+
 @Injectable()
 export class ReviewEngineService {
   private readonly logger = new Logger(ReviewEngineService.name);
@@ -31,31 +48,63 @@ export class ReviewEngineService {
   constructor(
     private readonly claude: ClaudeService,
     private readonly chunker: ReviewChunker,
-    config: ConfigService,
+    private readonly contextResolver: ContextResolver,
+    private readonly config: ConfigService,
   ) {
     this.multiPersonaEnabled =
-      config.get<string>('MULTI_PERSONA_REVIEW_ENABLED', 'true') !== 'false';
+      this.config.get<string>('MULTI_PERSONA_REVIEW_ENABLED', 'true') !== 'false';
   }
 
-  async review(ctx: PullRequestContext): Promise<ReviewArtifact> {
+  /**
+   * Pre-flight estimate used by the guardrails layer. Cheap — no network calls.
+   * Returns a lower-bound USD cost based on the chunker's token estimate and
+   * the default model's input price. Real cost can be higher (output tokens,
+   * cache misses), but the estimate is good enough to gate runaway diffs.
+   */
+  estimateCost(ctx: PullRequestContext): CostEstimate {
+    const { chunks, skipped } = this.chunker.chunk(ctx);
+    const systemPromptTokens = estimateTokens(SYSTEM_PROMPT);
+    const totalTokens = chunks.reduce((sum, c) => sum + c.estimatedTokens + systemPromptTokens, 0);
+    const model = this.config.get<string>('ANTHROPIC_DEFAULT_MODEL', 'claude-sonnet-4-6');
+    const pricing = MODEL_PRICING[model] ?? MODEL_PRICING['claude-sonnet-4-6'];
+    const estimatedUsd = (totalTokens * pricing.inputPerMillion) / 1_000_000;
+    return { chunks: chunks.length, skipped, estimatedTokens: totalTokens, estimatedUsd };
+  }
+
+  async review(ctx: PullRequestContext, installationId: number): Promise<ReviewArtifact> {
     const { chunks, skipped, oversized } = this.chunker.chunk(ctx);
 
     if (chunks.length === 0) {
       return this.emptyReview(skipped);
     }
 
+    // Fetch related-file context once per review — it's the same input for
+    // every chunk and every persona.
+    const context = await this.contextResolver.resolve(ctx, installationId, PER_CHUNK_TOKEN_BUDGET);
+
     const personas = this.selectPersonas(ctx);
     this.logger.log(
       `${ctx.owner}/${ctx.repo}#${ctx.prNumber}: reviewing ${chunks.length} chunk(s) × ` +
         `${personas.length} persona(s) [${personas.map((p) => p.id).join(', ')}], ` +
-        `${skipped.length} skipped, ${oversized.length} oversized`,
+        `${skipped.length} skipped, ${oversized.length} oversized, ` +
+        `${context.files.length} context file(s)`,
     );
 
     // Fan out N personas × M chunks in parallel.
     const tasks: Array<Promise<PersonaChunkResult>> = [];
     for (const persona of personas) {
       for (let i = 0; i < chunks.length; i++) {
-        tasks.push(this.reviewChunkAsPersona(ctx, chunks[i], i, chunks.length, skipped, persona));
+        tasks.push(
+          this.reviewChunkAsPersona(
+            ctx,
+            chunks[i],
+            i,
+            chunks.length,
+            skipped,
+            persona,
+            context.files,
+          ),
+        );
       }
     }
     const results = await Promise.all(tasks);
@@ -78,6 +127,7 @@ export class ReviewEngineService {
     total: number,
     skippedFiles: string[],
     persona: PersonaDef,
+    contextFiles: ContextFile[],
   ): Promise<PersonaChunkResult> {
     const userMessage = renderUserPrompt({
       metadata: ctx.metadata,
@@ -85,6 +135,9 @@ export class ReviewEngineService {
       chunkIndex: index,
       totalChunks: total,
       skippedFiles: index === 0 ? skippedFiles : undefined,
+      // Context only attaches to the first chunk — repeating it in every chunk
+      // burns tokens and the model already sees it once.
+      contextFiles: index === 0 ? contextFiles : undefined,
     });
 
     const claudeResult = await this.claude.complete({

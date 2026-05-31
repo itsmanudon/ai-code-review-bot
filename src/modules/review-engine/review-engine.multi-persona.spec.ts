@@ -2,7 +2,14 @@ import { ConfigService } from '@nestjs/config';
 import { ClaudeService } from '../claude/claude.service';
 import { PullRequestContext } from '../github/types';
 import { ReviewChunker } from './chunker';
+import { ContextResolver } from './context-resolver';
 import { ReviewEngineService } from './review-engine.service';
+
+function stubResolver(): ContextResolver {
+  return {
+    resolve: jest.fn().mockResolvedValue({ files: [], unresolved: [] }),
+  } as unknown as ContextResolver;
+}
 
 function stubConfig(): ConfigService {
   return {
@@ -118,8 +125,8 @@ describe('ReviewEngineService — multi-persona', () => {
       return personaResponses.maintainability;
     });
 
-    const engine = new ReviewEngineService(claude, new ReviewChunker(), stubConfig());
-    const result = await engine.review(ctx());
+    const engine = new ReviewEngineService(claude, new ReviewChunker(), stubResolver(), stubConfig());
+    const result = await engine.review(ctx(), 1);
 
     // 3 personas × 1 chunk = 3 Claude calls
     expect((claude.complete as jest.Mock).mock.calls).toHaveLength(3);
@@ -164,8 +171,8 @@ describe('ReviewEngineService — multi-persona', () => {
       };
     });
 
-    const engine = new ReviewEngineService(claude, new ReviewChunker(), stubConfig());
-    const result = await engine.review(ctx());
+    const engine = new ReviewEngineService(claude, new ReviewChunker(), stubResolver(), stubConfig());
+    const result = await engine.review(ctx(), 1);
 
     expect(result.findings).toHaveLength(1);
     expect(result.findings[0].severity).toBe('blocker');
@@ -185,8 +192,8 @@ describe('ReviewEngineService — multi-persona', () => {
       ),
     } as unknown as ConfigService;
 
-    const engine = new ReviewEngineService(claude, new ReviewChunker(), disabled);
-    const result = await engine.review(ctx());
+    const engine = new ReviewEngineService(claude, new ReviewChunker(), stubResolver(), disabled);
+    const result = await engine.review(ctx(), 1);
 
     expect((claude.complete as jest.Mock).mock.calls).toHaveLength(1);
     expect(result.personas).toEqual(['generalist']);
@@ -208,8 +215,8 @@ describe('ReviewEngineService — multi-persona', () => {
       findings: [],
       overall_recommendation: 'approve',
     }));
-    const engine = new ReviewEngineService(claude, new ReviewChunker(), stubConfig());
-    const result = await engine.review(docCtx);
+    const engine = new ReviewEngineService(claude, new ReviewChunker(), stubResolver(), stubConfig());
+    const result = await engine.review(docCtx, 1);
 
     expect((claude.complete as jest.Mock).mock.calls).toHaveLength(1);
     expect(result.personas).toEqual(['maintainability']);
