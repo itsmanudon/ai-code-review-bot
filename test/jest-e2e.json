@@ -5,5 +5,10 @@
   "testRegex": ".e2e-spec.ts$",
   "transform": {
     "^.+\\.(t|j)s$": "ts-jest"
-  }
+  },
+  "transformIgnorePatterns": [
+    "/node_modules/(?!(@octokit|universal-user-agent|before-after-hook|deprecation|fast-content-type-parse|universal-github-app-jwt|toad-cache)/)"
+  ],
+  "setupFiles": ["<rootDir>/jest.setup.ts"],
+  "testTimeout": 180000
 }

@@ -6,12 +6,7 @@ import { PullRequestContext } from '../github/types';
 import { Chunk, ReviewChunker, estimateTokens } from './chunker';
 import { ContextResolver, ContextFile } from './context-resolver';
 import { PERSONAS, PersonaDef, choosePersonas } from './personas';
-import {
-  PROMPT_VERSION,
-  REVIEW_OUTPUT_SCHEMA,
-  SYSTEM_PROMPT,
-  renderUserPrompt,
-} from './prompt';
+import { PROMPT_VERSION, REVIEW_OUTPUT_SCHEMA, SYSTEM_PROMPT, renderUserPrompt } from './prompt';
 import { Finding, Recommendation, ReviewArtifact, reviewSchema } from './types';
 
 const PER_CHUNK_TOKEN_BUDGET = 40_000;

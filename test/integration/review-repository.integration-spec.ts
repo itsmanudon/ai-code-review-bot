@@ -1,24 +1,27 @@
 import { Test } from '@nestjs/testing';
 import { ReviewOutcome, ReviewStatus } from '@prisma/client';
-import { InstallationRepository } from './installation.repository';
-import { PrismaService } from './prisma.service';
-import { ReviewRepository } from './review.repository';
+import { InstallationRepository } from '../../src/persistence/installation.repository';
+import { PrismaService } from '../../src/persistence/prisma.service';
+import { ReviewRepository } from '../../src/persistence/review.repository';
+import { startInfra, dockerAvailable, TestInfra } from './support/containers';
 
 /**
- * These tests use a real Postgres so we exercise migrations + Prisma + SQL.
- * The CI step `npm run db:migrate` brings up the schema; locally, `make dev`
- * gets compose up. Without a reachable database the spec is skipped.
+ * Exercises the persistence layer against a real Postgres (migrations + Prisma
+ * + SQL), provisioned via testcontainers. Lives in the integration suite so the
+ * unit `npm test` stays DB-free and fast; skipped automatically without Docker.
  */
-const DB_AVAILABLE = !!process.env.DATABASE_URL;
+const describeIntegration = dockerAvailable() ? describe : describe.skip;
 
-const describeIfDb = DB_AVAILABLE ? describe : describe.skip;
-
-describeIfDb('ReviewRepository (Postgres)', () => {
+describeIntegration('ReviewRepository (Postgres, integration)', () => {
+  let infra: TestInfra;
   let prisma: PrismaService;
   let reviews: ReviewRepository;
   let installations: InstallationRepository;
 
   beforeAll(async () => {
+    infra = await startInfra();
+    process.env.DATABASE_URL = infra.databaseUrl; // PrismaService reads this on $connect
+
     const moduleRef = await Test.createTestingModule({
       providers: [PrismaService, ReviewRepository, InstallationRepository],
     }).compile();
@@ -26,10 +29,11 @@ describeIfDb('ReviewRepository (Postgres)', () => {
     reviews = moduleRef.get(ReviewRepository);
     installations = moduleRef.get(InstallationRepository);
     await prisma.$connect();
-  });
+  }, 240_000);
 
   afterAll(async () => {
-    await prisma.$disconnect();
+    await prisma?.$disconnect();
+    await infra?.stop();
   });
 
   beforeEach(async () => {
