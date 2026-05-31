@@ -13,6 +13,7 @@ import { GithubModule } from './modules/github/github.module';
 import { ClaudeModule } from './modules/claude/claude.module';
 import { ReviewEngineModule } from './modules/review-engine/review-engine.module';
 import { PersistenceModule } from './persistence/persistence.module';
+import { FeedbackModule } from './modules/feedback/feedback.module';
 import { ObservabilityModule } from './observability/observability.module';
 import { GuardrailsModule } from './modules/guardrails/guardrails.module';
 
@@ -55,6 +56,7 @@ import { GuardrailsModule } from './modules/guardrails/guardrails.module';
     GithubModule,
     ClaudeModule,
     ReviewEngineModule,
+    FeedbackModule,
     GuardrailsModule,
     HealthModule,
     WebhookModule,
