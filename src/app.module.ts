@@ -16,6 +16,7 @@ import { PersistenceModule } from './persistence/persistence.module';
 import { FeedbackModule } from './modules/feedback/feedback.module';
 import { ObservabilityModule } from './observability/observability.module';
 import { GuardrailsModule } from './modules/guardrails/guardrails.module';
+import { AdminModule } from './modules/admin/admin.module';
 
 @Module({
   imports: [
@@ -58,6 +59,7 @@ import { GuardrailsModule } from './modules/guardrails/guardrails.module';
     ReviewEngineModule,
     FeedbackModule,
     GuardrailsModule,
+    AdminModule,
     HealthModule,
     WebhookModule,
     QueueModule,
