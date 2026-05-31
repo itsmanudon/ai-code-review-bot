@@ -33,16 +33,23 @@ Overall recommendation:
 
 Prompt version: ${PROMPT_VERSION}.`;
 
+export interface ContextFileForPrompt {
+  path: string;
+  content: string;
+}
+
 export interface UserPromptInput {
   metadata: PullRequestMetadata;
   files: ChangedFile[];
   chunkIndex: number;
   totalChunks: number;
   skippedFiles?: string[];
+  /** Imported / referenced files at head_sha, included as read-only context. Only attach to the first chunk. */
+  contextFiles?: ContextFileForPrompt[];
 }
 
 export function renderUserPrompt(input: UserPromptInput): string {
-  const { metadata, files, chunkIndex, totalChunks, skippedFiles } = input;
+  const { metadata, files, chunkIndex, totalChunks, skippedFiles, contextFiles } = input;
   const isFirst = chunkIndex === 0;
   const multi = totalChunks > 1;
 
@@ -68,6 +75,17 @@ export function renderUserPrompt(input: UserPromptInput): string {
         '',
         `Files skipped from review (generated, binary, or filtered): ${skippedFiles.length}`,
       );
+    }
+
+    if (contextFiles && contextFiles.length > 0) {
+      parts.push(
+        '',
+        `# Related files (read-only context)`,
+        `These files are imported by the changed code but are NOT part of this PR. Use them to understand types and contracts. **Do not include findings for these files** — they are reference material only.`,
+      );
+      for (const cf of contextFiles) {
+        parts.push('', `## ${cf.path} (read-only)`, '```', cf.content, '```');
+      }
     }
   }
 
