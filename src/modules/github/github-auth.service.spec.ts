@@ -1,6 +1,7 @@
 import { Test } from '@nestjs/testing';
 import { ConfigService } from '@nestjs/config';
 import { GithubAuthService } from './github-auth.service';
+import { RateLimitTracker } from './rate-limit.tracker';
 
 const VALID_PEM = '-----BEGIN PRIVATE KEY-----\nTEST\n-----END PRIVATE KEY-----';
 
@@ -9,6 +10,7 @@ describe('GithubAuthService', () => {
     const moduleRef = await Test.createTestingModule({
       providers: [
         GithubAuthService,
+        RateLimitTracker,
         {
           provide: ConfigService,
           useValue: {

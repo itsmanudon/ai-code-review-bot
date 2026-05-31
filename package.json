@@ -31,6 +31,8 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.98.0",
+    "@bull-board/api": "^7.1.5",
+    "@bull-board/express": "^7.1.5",
     "@nestjs/axios": "^4.0.0",
     "@nestjs/bullmq": "^11.0.0",
     "@nestjs/common": "^11.0.0",
