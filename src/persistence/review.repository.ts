@@ -240,6 +240,30 @@ export class ReviewRepository {
   }
 
   /**
+   * Returns the most recent COMPLETED review for a PR across all head SHAs.
+   * Used by #23 incremental re-review to find the prior review whose findings
+   * we can carry forward / whose head SHA we'll diff against.
+   */
+  async findMostRecentForPr(
+    installationId: bigint,
+    owner: string,
+    repo: string,
+    prNumber: number,
+  ): Promise<(Review & { findings: PrismaFinding[] }) | null> {
+    return this.prisma.review.findFirst({
+      where: {
+        installationId,
+        owner,
+        repo,
+        prNumber,
+        status: ReviewStatus.completed,
+      },
+      include: { findings: true },
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+
+  /**
    * Cost-by-installation-by-day rollup for the admin dashboard / observability.
    * Uses a raw query because Prisma's groupBy doesn't truncate dates to day boundaries.
    * Acceptance criteria from #14: returns in < 50ms over a year of synthetic data

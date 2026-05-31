@@ -9,6 +9,7 @@ import { MetricsService } from '../../observability/metrics.service';
 import { GithubPrService } from '../github/github-pr.service';
 import { GithubReviewService } from '../github/github-review.service';
 import { GuardrailsService } from '../guardrails/guardrails.service';
+import { IncrementalReviewService } from '../review-engine/incremental.service';
 import { ReviewEngineService } from '../review-engine/review-engine.service';
 import { Finding } from '../review-engine/types';
 import { REVIEW_QUEUE_NAME } from './queue.constants';
@@ -27,6 +28,7 @@ export class ReviewWorker extends WorkerHost {
     private readonly bus: EventBus,
     private readonly reviews: ReviewRepository,
     private readonly installations: InstallationRepository,
+    private readonly incremental: IncrementalReviewService,
     private readonly metrics: MetricsService,
   ) {
     super();
@@ -88,32 +90,45 @@ export class ReviewWorker extends WorkerHost {
       // Cheap pre-check: installation budget remaining? Skip before we even fetch the PR.
       const allowed = await this.guardrails.checkInstallation(p.installationId);
       if (!allowed.ok) {
+        await this.reviews.markSkipped(reviewRow.id, allowed.reason);
         await this.skipReview(p, tag, jobId, allowed.reason);
         return;
       }
 
-      const ctx = await this.prService.fetchPr({
+      const fullCtx = await this.prService.fetchPr({
         installationId: p.installationId,
         owner: p.owner,
         repo: p.repo,
         prNumber: p.prNumber,
       });
 
+      // #23 — for synchronize events, look up the prior completed review and
+      // narrow the context to the delta. New / reopened / ready_for_review
+      // events always do a full review.
+      const prior =
+        p.action === 'synchronize'
+          ? await this.reviews.findMostRecentForPr(installationId, p.owner, p.repo, p.prNumber)
+          : null;
+      const plan = await this.incremental.plan(fullCtx, p.installationId, prior);
+
       // Pre-flight: would this single review blow the per-review ceiling?
-      const estimate = this.engine.estimateCost(ctx);
+      const estimate = this.engine.estimateCost(plan.ctx);
       const preflight = this.guardrails.checkPreflight(estimate.estimatedUsd);
       if (!preflight.ok) {
-        await this.poster.postNotice(ctx, p.installationId, preflight.reason);
+        await this.poster.postNotice(plan.ctx, p.installationId, preflight.reason);
+        await this.reviews.markSkipped(reviewRow.id, preflight.reason);
         this.logger.log(`${tag} skipped pre-flight ($${estimate.estimatedUsd.toFixed(4)} est)`);
         this.emitCompleted(p, jobId, 0, 0, 'comment');
         return;
       }
 
-      const review = await this.engine.review(ctx, p.installationId);
+      const review = await this.engine.review(plan.ctx, p.installationId);
       await this.guardrails.record(p.installationId, review.costUsd);
+      // Carried-forward findings get merged into the artifact so the posted
+      // review reflects everything the bot still believes about this PR.
+      review.findings = [...review.findings, ...plan.carriedForward];
 
-
-      const post = await this.poster.postReview(ctx, review, p.installationId);
+      const post = await this.poster.postReview(plan.ctx, review, p.installationId);
 
       await this.reviews.markCompleted({
         reviewId: reviewRow.id,
@@ -134,6 +149,7 @@ export class ReviewWorker extends WorkerHost {
         `${tag} → ${review.overall_recommendation}: ${review.findings.length} finding(s), ` +
           `${post.inlineComments} inline, ${post.demotedFindings} demoted, ` +
           `$${review.costUsd.toFixed(4)} across ${review.chunks} chunk(s)` +
+          (plan.useIncremental ? `, incremental (${plan.reason})` : '') +
           (post.dismissedReviewIds.length > 0
             ? `, dismissed ${post.dismissedReviewIds.length} prior`
             : ''),
