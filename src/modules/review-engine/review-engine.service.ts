@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ClaudeService } from '../claude/claude.service';
-import { MODEL_PRICING } from '../claude/pricing';
+import { MODEL_PRICING, TokenUsage } from '../claude/pricing';
 import { PullRequestContext } from '../github/types';
 import { Chunk, ReviewChunker, estimateTokens } from './chunker';
 import { ContextResolver, ContextFile } from './context-resolver';
@@ -24,7 +24,24 @@ interface PersonaChunkResult {
   findings: Finding[];
   recommendation: Recommendation;
   costUsd: number;
+  usage: TokenUsage;
   model: string;
+}
+
+const ZERO_USAGE: TokenUsage = {
+  inputTokens: 0,
+  cacheCreationInputTokens: 0,
+  cacheReadInputTokens: 0,
+  outputTokens: 0,
+};
+
+function addUsage(a: TokenUsage, b: TokenUsage): TokenUsage {
+  return {
+    inputTokens: a.inputTokens + b.inputTokens,
+    cacheCreationInputTokens: a.cacheCreationInputTokens + b.cacheCreationInputTokens,
+    cacheReadInputTokens: a.cacheReadInputTokens + b.cacheReadInputTokens,
+    outputTokens: a.outputTokens + b.outputTokens,
+  };
 }
 
 export interface CostEstimate {
@@ -161,6 +178,7 @@ export class ReviewEngineService {
       findings,
       recommendation: validated.data.overall_recommendation,
       costUsd: claudeResult.costUsd,
+      usage: claudeResult.usage,
       model: claudeResult.model,
     };
   }
@@ -173,6 +191,7 @@ export class ReviewEngineService {
   ): ReviewArtifact {
     const findings = this.dedupeFindings(results.flatMap((r) => r.findings));
     const totalCost = results.reduce((sum, r) => sum + r.costUsd, 0);
+    const totalUsage = results.reduce((sum, r) => addUsage(sum, r.usage), ZERO_USAGE);
     const overall = results
       .map((r) => r.recommendation)
       .reduce(
@@ -190,6 +209,7 @@ export class ReviewEngineService {
       model,
       promptVersion: PROMPT_VERSION,
       costUsd: totalCost,
+      usage: totalUsage,
       chunks,
       skippedFiles,
       personas: personas.map((p) => p.id),
@@ -256,6 +276,7 @@ export class ReviewEngineService {
       model: 'none',
       promptVersion: PROMPT_VERSION,
       costUsd: 0,
+      usage: ZERO_USAGE,
       chunks: 0,
       skippedFiles: skipped,
       personas: [],

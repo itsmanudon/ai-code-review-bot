@@ -41,6 +41,12 @@ function makeArtifact(overrides: Partial<ReviewArtifact> = {}): ReviewArtifact {
     model: 'claude-sonnet-4-6',
     promptVersion: 'v1.0.0',
     costUsd: 0.012,
+    usage: {
+      inputTokens: 0,
+      cacheCreationInputTokens: 0,
+      cacheReadInputTokens: 0,
+      outputTokens: 0,
+    },
     chunks: 1,
     skippedFiles: [],
     personas: ['generalist'],

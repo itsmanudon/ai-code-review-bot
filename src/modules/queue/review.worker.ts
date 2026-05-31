@@ -135,13 +135,11 @@ export class ReviewWorker extends WorkerHost {
         reviewId: reviewRow.id,
         outcome: review.overall_recommendation,
         costUsd: review.costUsd,
-        // Token totals aren't surfaced on ReviewArtifact yet; the per-chunk
-        // metrics in #13 cover this for monitoring. Persist zeros for now;
-        // a small follow-up can roll them up onto the artifact.
-        inputTokens: 0,
-        outputTokens: 0,
-        cacheReadTokens: 0,
-        cacheWriteTokens: 0,
+        // Token totals summed across every persona × chunk Claude call.
+        inputTokens: review.usage.inputTokens,
+        outputTokens: review.usage.outputTokens,
+        cacheReadTokens: review.usage.cacheReadInputTokens,
+        cacheWriteTokens: review.usage.cacheCreationInputTokens,
         githubReviewId: BigInt(post.reviewId),
         findings: review.findings.map((f) => this.findingToInput(f)),
       });

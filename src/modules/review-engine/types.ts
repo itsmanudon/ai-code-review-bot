@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { TokenUsage } from '../claude/pricing';
 
 export const SEVERITY = ['blocker', 'concern', 'nit'] as const;
 export type Severity = (typeof SEVERITY)[number];
@@ -45,6 +46,8 @@ export interface ReviewArtifact extends Omit<ReviewResult, 'findings'> {
   promptVersion: string;
   /** Total USD cost across all underlying Claude calls. */
   costUsd: number;
+  /** Token totals summed across every persona × chunk Claude call. */
+  usage: TokenUsage;
   /** Number of chunks the diff was split into. */
   chunks: number;
   /** Paths filtered out before chunking (generated, binary, etc.). */
