@@ -5,8 +5,10 @@ import { EventBus } from '../../events/event-bus.service';
 import { PrReviewRequestedPayload, REVIEW_EVENTS } from '../../events/types';
 import { InstallationRepository } from '../../persistence/installation.repository';
 import { ReviewRepository } from '../../persistence/review.repository';
+import { MetricsService } from '../../observability/metrics.service';
 import { GithubPrService } from '../github/github-pr.service';
 import { GithubReviewService } from '../github/github-review.service';
+import { GuardrailsService } from '../guardrails/guardrails.service';
 import { IncrementalReviewService } from '../review-engine/incremental.service';
 import { ReviewEngineService } from '../review-engine/review-engine.service';
 import { Finding } from '../review-engine/types';
@@ -22,10 +24,12 @@ export class ReviewWorker extends WorkerHost {
     private readonly prService: GithubPrService,
     private readonly engine: ReviewEngineService,
     private readonly poster: GithubReviewService,
+    private readonly guardrails: GuardrailsService,
     private readonly bus: EventBus,
     private readonly reviews: ReviewRepository,
     private readonly installations: InstallationRepository,
     private readonly incremental: IncrementalReviewService,
+    private readonly metrics: MetricsService,
   ) {
     super();
   }
@@ -35,6 +39,7 @@ export class ReviewWorker extends WorkerHost {
     const tag = `${p.owner}/${p.repo}#${p.prNumber}@${p.headSha.slice(0, 7)}`;
     const jobId = job.id ?? `${p.deliveryId}`;
     const startedAt = new Date().toISOString();
+    const t0 = Date.now();
     const installationId = BigInt(p.installationId);
 
     const coords = {
@@ -82,6 +87,14 @@ export class ReviewWorker extends WorkerHost {
     await this.reviews.markRunning(reviewRow.id);
 
     try {
+      // Cheap pre-check: installation budget remaining? Skip before we even fetch the PR.
+      const allowed = await this.guardrails.checkInstallation(p.installationId);
+      if (!allowed.ok) {
+        await this.reviews.markSkipped(reviewRow.id, allowed.reason);
+        await this.skipReview(p, tag, jobId, allowed.reason);
+        return;
+      }
+
       const fullCtx = await this.prService.fetchPr({
         installationId: p.installationId,
         owner: p.owner,
@@ -98,7 +111,19 @@ export class ReviewWorker extends WorkerHost {
           : null;
       const plan = await this.incremental.plan(fullCtx, p.installationId, prior);
 
-      const review = await this.engine.review(plan.ctx);
+      // Pre-flight: would this single review blow the per-review ceiling?
+      const estimate = this.engine.estimateCost(plan.ctx);
+      const preflight = this.guardrails.checkPreflight(estimate.estimatedUsd);
+      if (!preflight.ok) {
+        await this.poster.postNotice(plan.ctx, p.installationId, preflight.reason);
+        await this.reviews.markSkipped(reviewRow.id, preflight.reason);
+        this.logger.log(`${tag} skipped pre-flight ($${estimate.estimatedUsd.toFixed(4)} est)`);
+        this.emitCompleted(p, jobId, 0, 0, 'comment');
+        return;
+      }
+
+      const review = await this.engine.review(plan.ctx, p.installationId);
+      await this.guardrails.record(p.installationId, review.costUsd);
       // Carried-forward findings get merged into the artifact so the posted
       // review reflects everything the bot still believes about this PR.
       review.findings = [...review.findings, ...plan.carriedForward];
@@ -130,16 +155,18 @@ export class ReviewWorker extends WorkerHost {
             : ''),
       );
 
-      this.bus.emit(REVIEW_EVENTS.Completed, {
-        ...this.coords(p),
-        deliveryId: p.deliveryId,
+      this.metrics.recordReview('completed', Date.now() - t0);
+      this.metrics.recordClaudeCost(p.installationId, review.costUsd);
+
+      this.emitCompleted(
+        p,
         jobId,
-        finishedAt: new Date().toISOString(),
-        costUsd: review.costUsd,
-        findingsCount: review.findings.length,
-        recommendation: review.overall_recommendation,
-      });
+        review.costUsd,
+        review.findings.length,
+        review.overall_recommendation,
+      );
     } catch (err) {
+      this.metrics.recordReview('failed', Date.now() - t0);
       const reason = err instanceof Error ? err.message : String(err);
       await this.reviews.markFailed(reviewRow.id, reason);
       this.bus.emit(REVIEW_EVENTS.Failed, {
@@ -165,6 +192,48 @@ export class ReviewWorker extends WorkerHost {
       message: f.message,
       suggestion: f.suggestion,
     };
+  }
+
+  private async skipReview(
+    p: PrReviewRequestedPayload,
+    tag: string,
+    jobId: string,
+    reason: string,
+  ): Promise<void> {
+    // Best-effort notice; even if the comment fails, we still mark the job complete.
+    try {
+      const ctx = await this.prService.fetchPr({
+        installationId: p.installationId,
+        owner: p.owner,
+        repo: p.repo,
+        prNumber: p.prNumber,
+      });
+      await this.poster.postNotice(ctx, p.installationId, reason);
+    } catch (err) {
+      this.logger.warn(
+        `${tag}: failed to post skip notice: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+    this.logger.log(`${tag} skipped: ${reason}`);
+    this.emitCompleted(p, jobId, 0, 0, 'comment');
+  }
+
+  private emitCompleted(
+    p: PrReviewRequestedPayload,
+    jobId: string,
+    costUsd: number,
+    findingsCount: number,
+    recommendation: 'approve' | 'comment' | 'request_changes',
+  ): void {
+    this.bus.emit(REVIEW_EVENTS.Completed, {
+      ...this.coords(p),
+      deliveryId: p.deliveryId,
+      jobId,
+      finishedAt: new Date().toISOString(),
+      costUsd,
+      findingsCount,
+      recommendation,
+    });
   }
 
   private coords(p: PrReviewRequestedPayload) {

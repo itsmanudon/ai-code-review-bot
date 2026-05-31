@@ -26,6 +26,10 @@ export interface PostReviewResult {
   dismissedReviewIds: number[];
 }
 
+export interface PostNoticeResult {
+  commentId: number;
+}
+
 @Injectable()
 export class GithubReviewService {
   private readonly logger = new Logger(GithubReviewService.name);
@@ -83,6 +87,34 @@ export class GithubReviewService {
       demotedFindings: demoted.length,
       dismissedReviewIds,
     };
+  }
+
+  /**
+   * Posts a plain PR comment (not a review) when the bot is intentionally skipping
+   * — e.g. budget exhausted, PR too large for the per-review ceiling. Authors see
+   * a clear reason rather than silent inaction.
+   */
+  async postNotice(
+    ctx: PullRequestContext,
+    installationId: number,
+    reason: string,
+  ): Promise<PostNoticeResult> {
+    const octokit = this.auth.forInstallation(installationId);
+    const body = [
+      BOT_REVIEW_MARKER,
+      `**Review skipped.** ${reason}`,
+      '',
+      '---',
+      `<sub>ai-code-review-bot — no charge incurred for this PR.</sub>`,
+    ].join('\n');
+
+    const { data } = await octokit.issues.createComment({
+      owner: ctx.owner,
+      repo: ctx.repo,
+      issue_number: ctx.prNumber,
+      body,
+    });
+    return { commentId: data.id };
   }
 
   private partitionFindings(
