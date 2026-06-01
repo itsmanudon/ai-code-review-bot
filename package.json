@@ -1,9 +1,17 @@
 {
   "name": "ai-code-review-bot",
   "version": "0.0.1",
-  "private": true,
   "description": "NestJS service that reviews GitHub pull requests with Claude.",
-  "license": "UNLICENSED",
+  "license": "MIT",
+  "author": "Manan Jariwala",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/itsmanudon/ai-code-review-bot.git"
+  },
+  "bugs": {
+    "url": "https://github.com/itsmanudon/ai-code-review-bot/issues"
+  },
+  "homepage": "https://github.com/itsmanudon/ai-code-review-bot#readme",
   "engines": {
     "node": ">=22"
   },
