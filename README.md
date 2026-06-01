@@ -78,3 +78,13 @@ Full documentation lives in [`docs/`](./docs/README.md):
 - [Runbooks](./docs/runbooks/README.md) — local dev, deploy, cost, queue ops, incidents.
 
 Working in this repo with Claude Code? See [CLAUDE.md](./CLAUDE.md).
+
+## Contributing
+
+Contributions are welcome — see [CONTRIBUTING.md](./CONTRIBUTING.md) for the
+local setup and conventions, and [SECURITY.md](./SECURITY.md) for reporting
+vulnerabilities.
+
+## License
+
+Released under the [MIT License](./LICENSE).

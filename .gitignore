@@ -3,6 +3,14 @@ dist/
 coverage/
 .env
 .env.local
+.env.*
+!.env.example
+
+# Secrets / keys — never commit these
+*.pem
+*.key
+*.p12
+*.pfx
 *.tsbuildinfo
 .DS_Store
 npm-debug.log*
